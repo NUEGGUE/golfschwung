@@ -1,0 +1,174 @@
+{
+ "files": [
+  {
+   "path": "arms.js",
+   "size": 27045,
+   "hash": "9a36be8183952ac3"
+  },
+  {
+   "path": "ball.js",
+   "size": 14171,
+   "hash": "331f68a3807d0f23"
+  },
+  {
+   "path": "checks.js",
+   "size": 44489,
+   "hash": "338edb25d15a045c"
+  },
+  {
+   "path": "club.js",
+   "size": 6749,
+   "hash": "a9890fc581ff94fb"
+  },
+  {
+   "path": "figure.js",
+   "size": 6797,
+   "hash": "12a55c75d8c53202"
+  },
+  {
+   "path": "icons/icon-180.png",
+   "size": 3418,
+   "hash": "f3c3014aa57f95cf"
+  },
+  {
+   "path": "icons/icon-192.png",
+   "size": 3580,
+   "hash": "8de11fe913636bbe"
+  },
+  {
+   "path": "icons/icon-512.png",
+   "size": 9650,
+   "hash": "c7696b29350169a0"
+  },
+  {
+   "path": "index.html",
+   "size": 12921,
+   "hash": "c05e26e90050a52e"
+  },
+  {
+   "path": "locate.js",
+   "size": 4406,
+   "hash": "7ca5ffa224635051"
+  },
+  {
+   "path": "main.js",
+   "size": 134936,
+   "hash": "674c928182930a0b"
+  },
+  {
+   "path": "manifest.webmanifest",
+   "size": 409,
+   "hash": "b1edd2d0ea411261"
+  },
+  {
+   "path": "model/figur.glb",
+   "size": 2930032,
+   "hash": "002f8d269de68e5d"
+  },
+  {
+   "path": "model/pose_landmarker_heavy.task",
+   "size": 30664242,
+   "hash": "64437af838a65d18"
+  },
+  {
+   "path": "motion.js",
+   "size": 39803,
+   "hash": "e3a9bf2574d25352"
+  },
+  {
+   "path": "offline.js",
+   "size": 4685,
+   "hash": "5fbd3a2c4b19be5e"
+  },
+  {
+   "path": "pose.js",
+   "size": 17538,
+   "hash": "f604831e239d33f6"
+  },
+  {
+   "path": "putt-checks.js",
+   "size": 21079,
+   "hash": "ffda80935b4c47b5"
+  },
+  {
+   "path": "putt.js",
+   "size": 17224,
+   "hash": "12c5a668e83752e5"
+  },
+  {
+   "path": "rig.js",
+   "size": 31681,
+   "hash": "69cbf32f676115c1"
+  },
+  {
+   "path": "sources.js",
+   "size": 13212,
+   "hash": "b7f83669320d3598"
+  },
+  {
+   "path": "store.js",
+   "size": 2886,
+   "hash": "a1bc3c35ebfe4306"
+  },
+  {
+   "path": "style.css",
+   "size": 36356,
+   "hash": "c12b9d3f4a3ea7c7"
+  },
+  {
+   "path": "swing.js",
+   "size": 27313,
+   "hash": "913ed5df1dc23568"
+  },
+  {
+   "path": "terms.js",
+   "size": 4472,
+   "hash": "47fd7b56cc6c82d3"
+  },
+  {
+   "path": "vendor/mediapipe/vision_bundle.mjs",
+   "size": 168229,
+   "hash": "841243fae6e875aa"
+  },
+  {
+   "path": "vendor/mediapipe/wasm/vision_wasm_internal.js",
+   "size": 345233,
+   "hash": "67b4ad679449712b"
+  },
+  {
+   "path": "vendor/mediapipe/wasm/vision_wasm_internal.wasm",
+   "size": 13793926,
+   "hash": "19a52123f13011bc"
+  },
+  {
+   "path": "vendor/three/BufferGeometryUtils.js",
+   "size": 41512,
+   "hash": "fd5a27dce7880979"
+  },
+  {
+   "path": "vendor/three/GLTFLoader.js",
+   "size": 119938,
+   "hash": "1e4a2544f462ba24"
+  },
+  {
+   "path": "vendor/three/OrbitControls.js",
+   "size": 41008,
+   "hash": "8801a6fbfe077584"
+  },
+  {
+   "path": "vendor/three/SkeletonUtils.js",
+   "size": 11535,
+   "hash": "b1632a703206c3d8"
+  },
+  {
+   "path": "vendor/three/three.core.js",
+   "size": 1500994,
+   "hash": "d1b3990884238677"
+  },
+  {
+   "path": "vendor/three/three.module.js",
+   "size": 675006,
+   "hash": "39285d39d35cc220"
+  }
+ ]
+}
