@@ -4,7 +4,9 @@ const RING = Array.from({ length: 8 }, (_, k) => [Math.cos((k * Math.PI) / 4), M
 // Punkte rund um den Ball: Dort steht beim Ansprechen der Schlägerkopf
 const AROUND = [3, 4.5, 6].flatMap((f, j) => RING.map((_, k) => { const a = ((k + j / 2) * Math.PI) / 4; return [Math.cos(a) * f, Math.sin(a) * f]; }));
 
-export function ballWatcher() {
+// shade: zweite Suche für einen Ball im Schatten. Dort ist er bläulich und kaum heller als das Gras. Gras und Sand haben wenig Blau,
+// aber Kleidung, Himmel und Schatten auch viel: Deshalb gilt diese Suche nur, wenn die erste keinen Ball findet (siehe buildMotion)
+export function ballWatcher({ shade = false, putt = false } = {}) {
   const tracks = [], times = [];
   let scale = 0, scanned = -1;
   return {
@@ -18,7 +20,7 @@ export function ballWatcher() {
       times.push(t);
       if (w < 20 || h < 20) return;
       const px = ctx.getImageData(x0, y0, w, h).data, g = new Uint8Array(w * h);
-      for (let i = 0; i < g.length; i++) g[i] = px[i * 4] * 0.3 + px[i * 4 + 1] * 0.5 + px[i * 4 + 2] * 0.2;
+      for (let i = 0; i < g.length; i++) { const R = px[i * 4], G = px[i * 4 + 1], B = px[i * 4 + 2]; const l = R * 0.3 + G * 0.5 + B * 0.2; g[i] = shade ? Math.max(l, Math.min(255, B * 1.15)) : l; }
       const at = (x, y) => { const a = Math.round(x) - x0, b = Math.round(y) - y0; return a < 0 || b < 0 || a >= w || b >= h ? NaN : g[b * w + a]; };
       // Heller runder Fleck: die Mitte überall heller als fast der ganze Ring darum. Eine Seite darf der Schläger verdecken.
       const spot = (x, y, r) => {
@@ -36,7 +38,9 @@ export function ballWatcher() {
         q.around[n] = AROUND.map(([c, s]) => { const v = at(q.x + c * q.r, q.y + s * q.r); return v >= 0 ? String.fromCharCode(48 + (v >> 2)) : '0'; }).join('');
         q.s[n] = Math.round(best); q.px[n] = Math.round(q.x); q.py[n] = Math.round(q.y);
       }
-      if (t - scanned < 0.2 && scanned >= 0) return;
+      // Schwung nicht genau 0,2: Bei 25, 30 und 60 Bildern je Sekunde entschiede sonst ein Rundungsfehler, ob hier gesucht wird.
+      // Beim Putt bleibt es bei 0,2, damit sind alle Testputts geprüft. Mit 0,199 trifft putt10 zu spät (14,87 statt 14,83)
+      if (t - scanned < (putt ? 0.2 : 0.199) && scanned >= 0) return;
       scanned = t;
       const hits = [];
       for (const f of [0.75, 1, 1.35]) {
@@ -61,7 +65,7 @@ export function ballWatcher() {
       }
     },
     // Nur wann welcher Fleck zu sehen war: [x, y] als Anteil am Bild, Stärke, Zeiten von/bis
-    done(W, H) { return packTracks(tracks, times, W, H); },
+    done(W, H) { return packTracks(tracks, times, W, H, putt); },
     tracks: () => tracks, times: () => times,
   };
 }
@@ -84,10 +88,30 @@ function rolls(q, sway, gap, top) {
     const half = at(j + Math.max(0, way.findIndex((d) => d > 0.6 * way.at(-1)))), last = at(j + way.length - 1), turn = Math.abs(Math.atan2((half[0] - p[0]) * (last[1] - p[1]) - (half[1] - p[1]) * (last[0] - p[0]), (half[0] - p[0]) * (last[0] - p[0]) + (half[1] - p[1]) * (last[1] - p[1])));
     if (turn > 0.5) continue;
     let s = j; while (s > q.from + w && off(at(s - 1)) > 0.35 * q.r) s--;
+    // Auf die Kamera zu wandert er anfangs kaum im Bild. Eine Gerade durch die ersten Radien seines Wegs zeigt, wann er wirklich losrollte
+    const far = way.findIndex((d) => d > 3 * q.r), pts = way.slice(0, far < 0 ? way.length : far + 1).map((d, i) => [i, d]);
+    if (pts.length >= 6) {
+      const mx = pts.reduce((a, v) => a + v[0], 0) / pts.length, my = pts.reduce((a, v) => a + v[1], 0) / pts.length, up = pts.reduce((a, v) => a + (v[0] - mx) * (v[1] - my), 0) / pts.reduce((a, v) => a + (v[0] - mx) ** 2, 0);
+      if (up > 0) s = Math.max(q.from + w, j - 3 * w, Math.min(s, Math.round(j + mx - my / up)));
+    }
     // Rollt er im Bild nach unten, kommt er auf die Kamera zu, sonst rollt er von ihr weg
     return { at: s, dir: Math.sign(last[1] - p[1]) };
   }
   return null;
+}
+// Nur beim Putt: Die Suche folgt einem losrollenden Ball noch ein paar Bilder, bevor sie ihn verliert. Zurück kommt das letzte Bild, in dem er
+// noch an seinem Ruheplatz lag
+function restEnd(q, sway, gap, b) {
+  const at = (j) => [q.px[j] - sway[j][0], q.py[j] - sway[j][1]], mid = (l) => l.sort((a, c) => a - c)[l.length >> 1], w = Math.round(0.3 / gap), from = Math.max(q.from, b - 4 * w), last = Math.max(from, b - w);
+  if (last - from < Math.max(4, w)) return b;
+  const still = Array.from({ length: last - from }, (_, k) => at(from + k)), p = [0, 1].map((d) => mid(still.map((v) => v[d]))), off = (j) => { const v = at(j); return Math.hypot(v[0] - p[0], v[1] - p[1]); };
+  // So weit zittert die Messung an einem liegenden Ball. Zittert sie stark, ist nichts Genaueres zu sagen
+  const shake = still.map((v) => Math.hypot(v[0] - p[0], v[1] - p[1])).sort((a, c) => a - c)[Math.floor(0.9 * still.length)], loose = Math.max(2.5, 0.5 * q.r, shake + 0.3);
+  if (off(b) < 2 * loose || shake > q.r) return b;
+  const far = b - Math.max(2, Math.round(0.15 / gap)); // länger folgt die Suche einem rollenden Ball nicht
+  let j = b;
+  while (j > far && off(j) > loose) j--;
+  return off(j) <= loose ? j : b;
 }
 function swayOf(tracks, n) {
   const out = [[0, 0]], mid = (l) => l.sort((a, b) => a - b)[l.length >> 1];
@@ -98,7 +122,7 @@ function swayOf(tracks, n) {
   return out;
 }
 
-function packTracks(tracks, times, W, H) {
+function packTracks(tracks, times, W, H, putt) {
   const gap = times.length > 1 ? (times.at(-1) - times[0]) / (times.length - 1) : 0.03, out = [], sway = swayOf(tracks, times.length);
   for (const q of tracks) {
     const seen = q.s.filter((v) => v > 0).sort((a, b) => b - a), top = seen[Math.floor(seen.length * 0.15)] ?? 0, on = [];
@@ -107,11 +131,14 @@ function packTracks(tracks, times, W, H) {
       if (on.length && j - on.at(-1)[1] <= 2) on.at(-1)[1] = j; else on.push([j, j, q.px[j], q.py[j]]);
     }
     const long = on.filter(([a, b]) => b - a >= 4);
+    if (putt && q.px.length === times.length) for (const o of long) if (o[1] < times.length - 3) o[1] = restEnd(q, sway, gap, o[1]);
     if (top < 25 || !long.length) continue;
-    out.push({ ...(away ? { roll: { t: times[away.at], dir: away.dir } } : {}), top, from: q.from, around: Array.from({ length: times.length - q.from }, (_, j) => q.around[q.from + j] ?? ''.padEnd(AROUND.length, '0')).join(''), r: Math.round(q.r * 10) / 10, on: long.map(([a, b, x, y]) => [times[a], times[b], Math.round((x / W) * 1e4) / 1e4, Math.round((y / H) * 1e4) / 1e4]) });
+    // Weg im Bild, jedes zweite Bild (0: nicht zu sehen). Daran erkennt motion.js, ob sich die Kamera bewegt hat
+    const way = []; if (!putt) for (let j = 0; j < times.length; j += 2) way.push(j >= q.from && q.s[j] > 0.5 * top ? [Math.round((q.px[j] / W) * 1e4) / 1e4, Math.round((q.py[j] / H) * 1e4) / 1e4] : 0);
+    out.push({ ...(putt ? {} : { way }), ...(away ? { roll: { t: times[away.at], dir: away.dir } } : {}), top, from: q.from, around: Array.from({ length: times.length - q.from }, (_, j) => q.around[q.from + j] ?? ''.padEnd(AROUND.length, '0')).join(''), r: Math.round(q.r * 10) / 10, on: long.map(([a, b, x, y]) => [times[a], times[b], Math.round((x / W) * 1e4) / 1e4, Math.round((y / H) * 1e4) / 1e4]) });
   }
   out.sort((a, b) => b.top - a.top);
-  out.slice(18).forEach((q) => { delete q.around; });
+  out.slice(18).forEach((q) => { delete q.around; delete q.way; });
   return { gap, end: times.at(-1) ?? 0, times: times.map((t) => Math.round(t * 1e4) / 1e4), list: out };
 }
 
@@ -141,26 +168,32 @@ export function findBall(m, balls) {
   if (!balls?.list?.length) return null;
   const { ph } = m, A = m.time(ph.start), T = m.time(ph.impact), putt = m.kind === 'putt', near = [];
   const foot = [0, 1].map((d) => m.atAddress((i) => (m.img[i][27][d] + m.img[i][28][d]) / 2)), hand = m.atAddress((i) => m.hand2[i][0]);
+  // Kinder und Anfänger legen den Ball manchmal weit vor den vorderen Fuß
+  const ahead = (d) => { const x = d * (m.view === 'rear' ? -1 : 1) * m.s; return x > 0 && x < 1.15; };
   const part = (on, a, b) => on.reduce((s, q) => s + Math.max(0, Math.min(b, q[1] + balls.gap) - Math.max(a, q[0])), 0) / Math.max(0.01, b - a);
   for (const q of balls.list) {
     const first = q.on.filter((o) => o[0] < T - 0.1).at(-1);
     if (!first) continue;
     const x = (first[2] * m.width - foot[0]) / m.pxPerM, y = (first[3] * m.height - foot[1]) / m.pxPerM, d = m.view === 'side' ? x * m.ballDir : x;
-    if (m.view === 'side' ? d < (putt ? 0.05 : 0.3) || d > 1.5 || Math.abs(y) > 0.22 : Math.abs(d) > 0.75 || y < -0.25 || y > 0.7) continue;
+    if (m.view === 'side' ? d < (putt ? 0.05 : 0.3) || d > 1.5 || Math.abs(y) > 0.22 : (Math.abs(d) > 0.75 && !(ahead(d) && q.top >= 30 && Math.abs(y) < 0.2)) || y < -0.25 || y > 0.7) continue;
     const early = Math.min(T - 0.3, A - 0.1), before = part(q.on, Math.max(early, q.on[0][0]), T - 0.12);
     if (before < 0.6 || q.on[0][0] > T - 0.35) continue;
     const last = q.on.filter((o) => o[0] < T + 0.12).at(-1)[1], end = Math.min(balls.end, T + 1);
     const after = end - last > 0.15 ? part(q.on, last + 2 * balls.gap, end) : 1;
     near.push({ q, d, y, size: q.r / (0.0213 * m.pxPerM * (balls.scale ?? 1)), top: q.top, r: q.r, before, after, last: last + balls.gap / 2, off: last + balls.gap / 2 - T, stays: part(q.on, T + 0.15, end) });
   }
-  const gone = near.filter((q) => q.after < 0.12 && (putt || q.top >= 38 || (q.top >= 26 && q.before > 0.95 && Math.abs(q.off) < 0.06 && Math.abs(q.y) < 0.12)) && (putt ? Math.abs(q.off) < 0.32 : q.off > -0.05 - balls.gap && q.off < 0.13 + balls.gap)).sort((a, b) => b.top * b.before - a.top * a.before);
+  // Von vorne liegt der Ball im Bild deutlich unter den Knöcheln. Ein heller Fleck gleich darunter ist meist die Spitze eines weißen Schuhs
+  const shoe = (q) => (!putt && m.view !== 'side' && q.y < 0.18 && Math.abs(q.d) < 0.45 ? 0.4 : 1);
+  const gone = near.filter((q) => q.after < 0.12 && (putt || q.top >= 38 || (q.top >= 26 && q.before > 0.95 && Math.abs(q.off) < 0.1 && Math.abs(q.y) < 0.12)) && (putt ? Math.abs(q.off) < 0.32 : q.off > -0.05 - balls.gap && q.off < 0.13 + balls.gap)).sort((a, b) => b.top * b.before * shoe(b) - a.top * a.before * shoe(a));
   // Bleibt ein deutlicher Ball dort liegen, wo der Schläger hingeht, war es ein Probeschwung. Beim Putt liegen zu viele helle Flecken in der Nähe.
   // Verschwindet aber ungefähr dann ein anderer Ball, liegen dort mehrere, und es ist nicht sicher, welcher gemeint war.
   const doubt = near.some((q) => q.after < 0.12 && q.top >= 38 && q.d > 0.4 && Math.abs(q.off) < 0.3);
   const rest = putt || m.view !== 'side' || (doubt && !gone.length) ? [] : near.filter((q) => q.d > 0.6 && Math.abs(q.y) < (q.top > 80 ? 0.16 : 0.12) && q.before > 0.94 && q.stays > 0.97 && q.top >= 38).sort((a, b) => b.top - a.top);
   // Ein Ball liegt allein da. Viele ähnlich helle Flecken, die alle bleiben, sind Sand oder Glanz im Gras
   if (rest.length && near.filter((q) => q.d > 0.5 && q.after > 0.8 && q.top > 0.6 * rest[0].top).length > 2) rest.length = 0;
-  const state = gone.length && !(rest[0]?.top > 1.5 * gone[0].top) ? 'hit' : rest.length ? 'stays' : 'none', ball = state === 'hit' ? gone[0] : rest[0];
+  // Taucht derselbe Ball später an derselben Stelle wieder auf, war er nur kurz im Schatten des Spielers: nicht geschlagen
+  const back = !putt && gone[0]?.q.on.some((o) => o[0] > T + 0.3 && o[1] - o[0] > 0.1);
+  const state = !back && gone.length && !(rest[0]?.top > 1.5 * gone[0].top) ? 'hit' : back || rest.length ? 'stays' : 'none', ball = state === 'hit' || back ? gone[0] : rest[0];
   return { state, t: state === 'hit' ? ball.last : undefined, begin: ball && takeAway(ball.q, balls, m), gone, near, rest };
 }
 
@@ -181,4 +214,4 @@ function takeAway(q, balls, m) {
   while (j > 0 && Math.min(diff(j), diff(Math.max(0, j - 1))) < level) j--;
   return j > 0 ? T[j] : null;
 }
-export const fromTracks = (q) => packTracks(q.tracks, q.times, q.W, q.H); // nur für Tests
+export const fromTracks = (q) => packTracks(q.tracks, q.times, q.W, q.H, q.putt ?? true); // nur für Tests

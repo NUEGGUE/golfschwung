@@ -64,7 +64,7 @@ function curve(keys) {
 }
 
 // Erhöhen, sobald sich die Berechnung ändert: gespeicherte Bewegungen werden dann neu gerechnet
-export const MODEL = 6;
+export const MODEL = 10;
 
 // Wie teuer ein Umklappen der Arme zwischen zwei Stützbildern ist
 const JUMP = 3;
@@ -82,6 +82,32 @@ export class ArmSolver {
       [m.trail]: curve([[ph.start, 160], [ph.back, 140], [ph.top, 88], [ph.down, 115], [ph.impact, 148], [ph.through, 168], [ph.through + (ph.finish - ph.through) * 0.35, 165], [ph.finish, 115]]),
     };
     this.aims = bases.map((q, i) => this.aim(q, i));
+  }
+
+  // Im Treffmoment ist der Schlägerkopf unten am Boden. Im Bild ist er dann verwischt, und wie weit er auf die Kamera zu oder von ihr
+  // weg zeigt, ist nur geschätzt. Die Bilder kurz davor und danach drehen sich weich mit
+  meet(v) {
+    const m = this.m, { start, impact } = m.ph, dir = (x) => Z.clone().applyQuaternion(x.q), a = dir(v[start]);
+    const L = Math.min(1.16, Math.max(0.8, (v[start].G.y - 0.03) / Math.max(0.2, -a.y))), deep = -Math.min(0.96, (v[impact].G.y - 0.03) / L);
+    // Wie weit die Hände vor dem Schlägerkopf sind, ist von vorne zu sehen. Von der Seite nicht: Dort gilt das Übliche für den Schläger
+    const seen = this.bases[impact].hint.club, ahead = m.view === 'side' ? { driver: 0.03, iron: 0.1, wedge: 0.12, bunker: 0.05 }[m.club] ?? 0.07 : Math.min(0.25, Math.max(-0.08, -m.s * seen[0]));
+    const to = new V3(-m.s * ahead, deep, Math.sqrt(Math.max(0, 1 - deep * deep - ahead * ahead))).normalize();
+    this.pull(v, impact, to, (i) => 1 - smooth(Math.abs(i - impact) * m.dt, 0.012, 0.09), true);
+    // Oben gilt der gemessene Winkel zur Waagerechten, sonst zeigt die Figur etwas anderes, als im Befund steht
+    if (!m.topClub) return;
+    const { top, transition } = m.ph, up = dir(v[top]), side = Math.hypot(up.x, up.z), y = -Math.sin(rad(m.topClub.below)), flat = Math.sqrt(1 - y * y);
+    if (side > 0.2) this.pull(v, top, new V3((up.x / side) * flat, y, (up.z / side) * flat), (i) => 1 - smooth(Math.max(top - i, i - transition, 0) * m.dt, 0.01, 0.16));
+  }
+  // Schläger rund um Bild at zur Richtung to drehen. Zählt, was noch fehlt. Halten Arme und Handgelenke dagegen, hilft weiteres Drehen nichts
+  pull(v, at, to, weight, ground = false) {
+    const b = Z.clone().applyQuaternion(v[at].q), off = b.angleTo(to), axis = new V3().crossVectors(b, to), aim = this.aims[at].club;
+    if (off < 0.02 || axis.length() < 1e-4 || aim.clone().applyAxisAngle(axis.clone().normalize(), off).angleTo(to) > rad(30)) return;
+    axis.normalize();
+    this.aims.forEach((q, i) => {
+      const w = weight(i); if (!w) return;
+      q.club.applyAxisAngle(axis, off * w).normalize(); if (ground) q.hit = w;
+      q.conf = Math.max(q.conf, 0.7 * w);
+    });
   }
 
   // Was das Bild über dieses Zeitraster sagt
@@ -102,6 +128,17 @@ export class ArmSolver {
     a.low = (1 - smooth(Math.abs(a.club.dot(this.depthAxis)), 0.15, 0.5)) * smooth(-a.club.y, 0.2, 0.45);
     // Seitlich geneigte Schultern nehmen den Griff nicht mit: beim hängenden Schläger zählt der Abstand zur Hüfte
     if (m.view === 'side') a.grip.addScaledVector(this.depthAxis, (so.dot(this.depthAxis) - base.shoulderMid.clone().sub(vec(hipW)).dot(this.depthAxis)) * a.low);
+    // Die Erkennung legt beide Handgelenke oft auf dieselbe Höhe. Am Griff liegt die vordere Hand aber höher als die hintere, sonst
+    // werden der Figur beide Arme zu kurz und die Hände rutschen hinter den Ball. Es zählt die Mitte, verteilt entlang des Griffs
+    if (m.kind !== 'putt' && a.low > 0) {
+      const [l, t] = this.sides.map((sd) => a.arm[sd]), wl = 0.05 + l.sWr, wt = 0.05 + t.sWr, half = 0.044 * this.k, along = [a.club.dot(this.right) * half, a.club.y * half];
+      for (const d of [0, 1]) { const c = (l.wr[d] * wl + t.wr[d] * wt) / (wl + wt); l.wr[d] += (c - along[d] - l.wr[d]) * a.low; t.wr[d] += (c + along[d] - t.wr[d]) * a.low; }
+    }
+    // Wie weit die Hände beim Ansprechen vor dem Schlägerkopf sind, ist von der Seite nicht zu sehen: Dort gilt das Übliche
+    if (m.view === 'side' && m.kind !== 'putt') {
+      const w = i <= m.ph.start ? 1 : 1 - smooth((i - m.ph.start) * m.dt, 0.02, 0.3), x = -m.s * ({ driver: 0, wood: 0.02 }[m.club] ?? 0.05);
+      a.club.addScaledVector(X, (x - a.club.x) * w).normalize();
+    }
     // Beim Ansprechen und im Treffmoment steht der Schlägerkopf am Boden, auch wenn ihn das Bild nicht zeigt
     const ph = m.ph, still = i <= ph.start ? 1 : 1 - smooth(Math.min(i - ph.start, Math.abs(i - ph.impact)) * m.dt, 0.02, 0.07);
     a.conf = Math.max(a.conf, 0.5 * still);
@@ -176,7 +213,7 @@ export class ArmSolver {
     const xl = this.chain(base, this.refs[L][i], L, v.G, v.q, v.s[0]), xt = this.chain(base, this.refs[T][i], T, v.G, v.q, v.s[1]);
     this.armCost(r, base, a, xl); this.armCost(r, base, a, xt);
     // Schlägerrichtung: im Bild genau, in der Tiefe nur grob bekannt
-    const c = xl.c, dc = c.clone().sub(a.club), sure = a.free ? 0.03 : 0.13 + (0.04 - 0.13) * smooth(a.conf, 0.1, 0.65), dep = a.free ? 0.03 : (0.33 - 0.25 * a.low) * (1 - 0.6 * a.still); // im Treffmoment zeigt der Schläger zum Ball, nicht nach hinten
+    const c = xl.c, dc = c.clone().sub(a.club), sure = a.free ? 0.03 : 0.13 + (0.04 - 0.13) * smooth(a.conf, 0.1, 0.65), dep = a.free ? 0.03 : ((0.33 - 0.25 * a.low) * (1 - 0.6 * a.still)) * (1 - (a.hit ?? 0)) + 0.05 * (a.hit ?? 0); // im Treffmoment zeigt der Schläger zum Ball, nicht nach hinten
     r.push(dc.dot(this.right) / sure, dc.y / sure, dc.dot(this.depthAxis) / dep);
     // Hände in der Tiefe, und im Bild falls beide verdeckt sind
     const dg = xl.wr.clone().add(xt.wr).multiplyScalar(0.5).sub(a.grip), seen = Math.max(a.arm.l.seen, a.arm.r.seen);
@@ -357,8 +394,8 @@ export class ArmSolver {
       settle(w, 20);
       if (total(w) < total(v)) v = w;
     }
-    v = settle(v, 10);
-    return v;
+    if (this.m.kind !== 'putt') for (let round = 0; round < 3; round++) { this.meet(v); v = settle(v, 8); }
+    return settle(v, 10);
   }
 
   // Soll-Haltung: Griff ungefähr am gewünschten Ort, Schlägerrichtung wie jetzt, gleiche Grenzen

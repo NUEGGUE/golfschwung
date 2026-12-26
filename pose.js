@@ -1,7 +1,8 @@
 // Liest aus einem Video für jedes Einzelbild 33 Körperpunkte aus (2D im Bild und 3D in Metern).
 // Läuft komplett im Browser, das Video wird nirgendwohin geschickt.
 import { ballWatcher } from './ball.js';
-import { backdrop, clubProfile, shaftLine } from './club.js';
+import { backdrop, clubNear, clubProfile, shaftLine } from './club.js';
+import { fileRate } from './fps.js';
 import { holds } from './putt.js';
 import { FilesetResolver, PoseLandmarker } from './vendor/mediapipe/vision_bundle.mjs';
 
@@ -143,7 +144,7 @@ function stirring() {
 const shaft = (q, c) => q && [round(q[0] / c.width, 5), round(q[1] / c.height, 5), round(q[2], 4), round(q[3], 2)];
 export async function extractPoses(video, start, end, onProgress = () => {}, signal, slow = 1, putt = false) {
   const landmarker = await getLandmarker();
-  const fps = await measureFps(video, start);
+  const fps = await fileRate(video.currentSrc) ?? await measureFps(video, start);
   // 60 Bilder je echter Sekunde genügen. Höchstens 400 Bilder, sonst dauert es unnötig lange.
   const step = Math.max(1 / fps, slow / 60, (end - start) / (putt ? 260 : 400));
   const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
@@ -160,7 +161,7 @@ export async function extractPoses(video, start, end, onProgress = () => {}, sig
   }
   const still = putt ? null : backdrop(refs); // beim Putt steht auch der Schläger fast still und wäre sonst Teil des Hintergrunds
 
-  const frames = [], stir = putt && stirring(), watch = ballWatcher();
+  const frames = [], stir = putt && stirring(), watch = ballWatcher({ putt }), dim = putt ? null : ballWatcher({ shade: true });
   let prev = null, missed = 0, lastSig = null, skipped = 0;
   const count = Math.max(1, Math.floor((end - start) / step));
   for (let i = 0; i < count; i++) {
@@ -178,11 +179,11 @@ export async function extractPoses(video, start, end, onProgress = () => {}, sig
       const lm = res.landmarks[k], X = (a, b) => ((lm[a].x + lm[b].x) / 2) * canvas.width, Y = (a, b) => ((lm[a].y + lm[b].y) / 2) * canvas.height;
       const torso = Math.max(Math.hypot(X(11, 12) - X(23, 24), Y(11, 12) - Y(23, 24)), canvas.height * 0.05);
       prev = boxOf(lm);
-      watch.feed(ctx, lm, t);
+      watch.feed(ctx, lm, t); dim?.feed(ctx, lm, t);
       frames.push({
         t: round(t, 4),
         p: res.landmarks[k].map((q) => [round(q.x, 5), round(q.y, 5), round(q.visibility ?? 1, 2)]),
-        ...(clubProfile(ctx, [X(15, 16), Y(15, 16)], torso, still) ?? { c: null }),
+        ...((putt || Y(15, 16) > Y(11, 12) + 0.25 * torso ? clubProfile(ctx, [X(15, 16), Y(15, 16)], torso, still) : clubNear(ctx, [X(15, 16), Y(15, 16)], torso, still, clubProfile(ctx, [X(15, 16), Y(15, 16)], torso, still))) ?? { c: null }),
         ...(putt ? { s: shaft(shaftLine(ctx, [X(15, 16), Y(15, 16)], torso), canvas), e: round(stir(canvas, [X(15, 16), Y(15, 16)], torso, t) ?? -1, 3) } : {}),
         w: res.worldLandmarks[k].map((q) => [round(q.x, 4), round(q.y, 4), round(q.z, 4)]),
       });
@@ -193,7 +194,7 @@ export async function extractPoses(video, start, end, onProgress = () => {}, sig
     onProgress((i + 1) / count, canvas, res.landmarks[k]);
     if (i % 3 === 0) await new Promise((r) => setTimeout(r));
   }
-  return oneShot({ fps, width: video.videoWidth, height: video.videoHeight, start, end, missed, skipped, frames, balls: { ...watch.done(canvas.width, canvas.height), scale } });
+  return oneShot({ fps, width: video.videoWidth, height: video.videoHeight, start, end, missed, skipped, frames, balls: { ...watch.done(canvas.width, canvas.height), scale }, ...(dim ? { shade: { ...dim.done(canvas.width, canvas.height), scale } } : {}) });
 }
 
 // Springt die Person von einem Bild zum nächsten an eine andere Stelle und bleibt dort, wurde das Video geschnitten.

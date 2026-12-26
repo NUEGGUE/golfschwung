@@ -233,6 +233,18 @@ function findPhases(hand, torsoPx, hipY, turn, dt, img) {
   if (rest.length) {
     const quiet = Math.min(...rest.map((q) => q[1]));
     finish = rest.find((q) => q[1] <= 1.1 * quiet + 0.006)[0];
+    // Standen die Hände vorher schon still und deutlich höher, war das die Endposition. Danach hat man den Schläger nur noch sinken lassen
+    const above = (i) => ((img[i][11][1] + img[i][12][1]) / 2 - y[i]) / torsoPx, first = above(finish) < 0 && rest.find(([i, far]) => i < finish && far <= 0.13 && above(i) > 0 && above(i) - above(finish) > 0.18);
+    if (first) finish = first[0];
+  } else if (n * dt > impact * dt + 1) {
+    // Hinter dem Kopf sind die Hände nur geraten und zittern. Dann zählt, wann der Rumpf zur Ruhe kommt, solange die Hände oben bleiben
+    const w = Math.max(1, Math.round(0.1 / dt)), body = (i) => { const p = img[i]; return [(p[11][0] + p[12][0] + p[23][0] + p[24][0]) / 4, (p[11][1] + p[12][1] + p[23][1] + p[24][1]) / 4]; };
+    const move = (i) => dist(body(Math.min(n - 1, i + w)), body(Math.max(0, i - w))) / torsoPx / (2 * w * dt);
+    for (let i = Math.round(impact + 0.5 / dt); i < Math.min(n - hold - w, impact + Math.round(1.5 / dt)); i++) {
+      if (median(y.slice(i, i + hold + 1)) > hipY[i] - 0.5 * torsoPx) break;
+      let far = 0; for (let k = i; k <= i + hold; k++) far = Math.max(far, move(k));
+      if (far < 0.25) { finish = i; break; }
+    }
   }
   // Die Hände stehen oft schon, während Körper und Schläger noch auslaufen. Fertig ist es erst, wenn auch die Schultern ruhen
   if (finish < n - 1) {
@@ -303,17 +315,46 @@ function cameraDrift(img, from, to, pxPerM, dt) {
   });
 }
 
+// Der Ball liegt bis zum Treffen still. Verschiebt er sich im Bild anders als die Füße, hat der Spieler die Füße versetzt, und die
+// Bewegung des Balls ist die der Kamera. lie: [Zeit, x, y], feet: Bewegung laut Füßen, sie gilt bei kleinen Unterschieden und ohne Ball
+function ballDrift(lie, feet, from, to, hit, pxPerM, dt, t0) {
+  const last = hit - 0.06 / dt, all = lie.map(([t, x, y]) => [(t - t0) / dt, [x, y]]).filter(([i]) => i >= from - 0.1 / dt && i <= last), rest = all.filter(([i]) => i <= to + 0.05 / dt);
+  if (rest.length < 2 || all.length < 6 || [...all, [last]].some(([i], k, l) => k && i - l[k - 1][0] > 0.2 / dt)) return feet;
+  const zero = [0, 1].map((d) => median(rest.map((q) => q[1][d])));
+  const seen = all.map(([i], k) => { const near = all.slice(Math.max(0, k - 2), k + 3); return [i, [0, 1].map((d) => median(near.map((q) => q[1][d])) - zero[d])]; });
+  const foot = (i) => feet[Math.min(feet.length - 1, Math.max(0, Math.round(i)))];
+  const apart = seen.filter(([i]) => i > to).map(([i, v]) => len(sub(v, foot(i)))).sort((p, q) => p - q);
+  if (!(apart[Math.floor(0.8 * apart.length)] > 0.04 * pxPerM)) return feet;
+  const raws = feet.map((f, i) => {
+    const k = seen.findIndex(([j]) => j >= i);
+    if (k === 0) return f;
+    if (k < 0) { const [j, v] = seen.at(-1); return add(v, sub(f, foot(j))); }
+    const [i0, v0] = seen[k - 1], [i1, v1] = seen[k], u = (i - i0) / (i1 - i0 || 1);
+    return add(mul(v0, 1 - u), mul(v1, u));
+  });
+  const r = Math.ceil(0.15 / dt), g = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-0.5 * (((i - r) * dt) / 0.06) ** 2)), sum = g.reduce((p, q) => p + q, 0);
+  return raws.map((_, i) => {
+    const v = [0, 1].map((d) => g.reduce((s, q, k) => s + q * raws[Math.min(raws.length - 1, Math.max(0, i + k - r))][d], 0) / sum);
+    return mul(v, Math.max(0, 1 - (0.01 * pxPerM) / (len(v) || 1)));
+  });
+}
+
 // Zeitlupe herausrechnen: Alle Zeiten zählen danach in echten Sekunden
 export function realTime(raw, slow) {
   if (slow === 1) return raw;
-  const b = raw.balls, f = (t) => t / slow;
-  return { ...raw, ...(raw.ballAt == null ? {} : { ballAt: f(raw.ballAt) }), ...(raw.forced ? { forced: Object.fromEntries(Object.entries(raw.forced).map(([k, t]) => [k, f(t)])) } : {}), frames: raw.frames.map((q) => ({ ...q, t: f(q.t) })), ...(b ? { balls: { ...b, gap: f(b.gap), end: f(b.end), times: b.times?.map(f), list: b.list.map((q) => ({ ...q, on: q.on.map(([s, e, x, y]) => [f(s), f(e), x, y]) })) } } : {}) };
+  const f = (t) => t / slow, real = (b) => ({ ...b, gap: f(b.gap), end: f(b.end), times: b.times?.map(f), list: b.list.map((q) => ({ ...q, on: q.on.map(([s, e, x, y]) => [f(s), f(e), x, y]) })) });
+  return { ...raw, ...(raw.ballAt == null ? {} : { ballAt: f(raw.ballAt) }), ...(raw.forced ? { forced: Object.fromEntries(Object.entries(raw.forced).map(([k, t]) => [k, f(t)])) } : {}), frames: raw.frames.map((q) => ({ ...q, t: f(q.t) })), ...(raw.balls ? { balls: real(raw.balls) } : {}), ...(raw.shade ? { shade: real(raw.shade) } : {}) };
 }
 
 // Wie stark ist das Video verlangsamt? Ausholen dauert in echt etwa 1 s, der Abschwung etwa 0,3 s. Passt eine andere
 // Zeitlupe deutlich besser zu beiden Zeiten als die erste Schätzung, gilt sie.
 export function fitSlow(raw, guess, opts = {}) {
   const f = fitRough(raw, guess, opts);
+  // Vom sichtbaren Umkehren des Schlägers bis zum Ball vergehen in echt höchstens etwa 0,5 s, auch bei Kindern und Anfängern
+  if (f === 1) try {
+    const m = buildMotion(realTime(raw, 1), opts);
+    return m.ph.turned && (m.ph.impact - m.ph.top) * m.dt > 0.7 ? 2 : f;
+  } catch (e) { if (e instanceof SwingError) return f; throw e; }
   if (f !== 4) return f;
   // Vierfach und immer noch sehr langsam: Handys filmen auch achtfach. Kaum jemand braucht vom Beginn bis zum Treffen über 1,6 s
   try {
@@ -340,13 +381,19 @@ export function buildMotion(raw, opts = {}) {
   if (opts.kind === 'putt' && opts.ballAt == null && raw.ballAt != null) opts = { ...opts, ballAt: raw.ballAt };
   const m = motionOf(raw, opts);
   let ball = raw.balls?.list.length ? findBall(m, raw.balls) : null;
+  // Kein Ball oder nur ein schwacher Fleck: Liegt er im Schatten? Hier zählt nur ein deutlicher Fleck, der genau beim Treffen verschwindet
+  const weak = !ball || ball.state === 'none' ? 0 : ball.state === 'hit' ? ball.gone[0].top : Infinity;
+  if (m.kind !== 'putt' && raw.shade && weak < 60) { const b = findBall(m, raw.shade); if (b?.state === 'hit' && b.gone[0].top >= Math.max(60, 1.5 * weak)) ball = { ...b, begin: ball?.begin }; }
   // Kehrt der Schläger oben sichtbar um, ist das der höchste Punkt. Sonst bleibt die Schätzung aus den Händen
   const turn = m.kind === 'putt' || Number.isFinite(opts.top) ? null : turnOfClub(m, raw);
   if (opts.ballAt != null && !(ball?.state === 'hit' && Math.abs(ball.t - opts.ballAt) < 0.05)) ball = { state: 'hit', t: opts.ballAt };
   if (!ball && turn == null) return m;
-  const seen = { hit: Number.isFinite(opts.hit) ? null : ball?.t, begin: ball?.begin, turn };
+  // Nur von vorne: Von der Seite liegt der Ball einen Meter neben den Füßen. Geht die Kamera etwas vor oder zurück, verschiebt er sich anders als der Spieler
+  const own = m.kind !== 'putt' && m.view !== 'side' && ball && ball.state !== 'none' ? (ball.state === 'hit' ? ball.gone?.[0] : ball.rest?.[0] ?? ball.gone?.[0])?.q : null, times = (raw.balls?.list.includes(own) ? raw.balls : raw.shade)?.times;
+  const lie = own?.way && times ? own.way.map((p, k) => p && [times[2 * k], p[0] * raw.width, p[1] * raw.height]).filter(Boolean) : null;
+  const seen = { lie, hit: Number.isFinite(opts.hit) ? null : ball?.t, begin: ball?.begin, turn };
   let out = m;
-  if (seen.hit != null || seen.begin != null || turn != null) try { out = motionOf(raw, { ...opts, seen }); } catch (e) { if (!(e instanceof SwingError)) throw e; }
+  if (seen.hit != null || seen.begin != null || turn != null || lie) try { out = motionOf(raw, { ...opts, seen }); } catch (e) { if (!(e instanceof SwingError)) throw e; }
   if (ball) out.ball = { state: ball.state, t: ball.t, begin: ball.begin };
   return out;
 }
@@ -359,8 +406,9 @@ function motionOf(raw, opts) {
   const frames = good.map((f) => ({ t: f.t, s: f.s, e: f.e, w: f.w, p: f.p.map((q) => [q[0] * raw.width, q[1] * raw.height, q[2]]) }));
   repairSwaps(frames);
 
-  const t0 = frames[0].t, span = frames.at(-1).t - t0;
-  const dt = Math.max(1 / 60, span / 900), n = Math.floor(span / dt) + 1;
+  const first = frames[0].t, dt = Math.max(1 / 60, (frames.at(-1).t - first) / 900);
+  // Von Hand gesetzter Treffmoment: Das Zeitraster liegt dann genau auf diesem Bild, sonst rückt er um bis zu ein halbes Messbild weg
+  const t0 = Number.isFinite(opts.hit) && opts.hit > first ? first + ((opts.hit - first) % dt) : first, span = frames.at(-1).t - t0, n = Math.floor(span / dt + 1e-6) + 1;
   const gap = median(frames.slice(1).map((f, i) => f.t - frames[i].t));
   // Ein Putt ist langsam und klein: stärker glätten, damit die Messung nicht im Zittern der Erkennung untergeht
   const putt = opts.kind === 'putt', calm = putt ? 0.06 : 0;
@@ -399,21 +447,36 @@ function motionOf(raw, opts) {
     }
     if (!stroke) throw new SwingError('Ich finde in diesem Ausschnitt keinen vollständigen Putt. Wähle Anfang und Ende so, dass Ansprechen, Rückschwung und Durchschwung ganz zu sehen sind. Am besten klappt es von vorne gefilmt, mit dem ganzen Körper im Bild.');
     ph = stroke.ph;
+    // Von der Seite ist der Beginn schwer zu sehen und liegt manchmal weit zu früh. Dreht sich der Schaft erst viel später aus seiner
+    // Ruhelage, gilt diese Stelle
+    if (side && line && !raw.forced && !opts.rough) {
+      const w = Math.round(0.08 / dt), tilt = line.map((_, i) => median(line.slice(Math.max(0, i - w), i + w + 1).map((q) => q[2]))), rest = tilt.slice(Math.max(0, ph.top - Math.round(1.6 / dt)), Math.max(0, ph.top - Math.round(0.75 / dt)));
+      if (rest.length > 0.2 / dt) {
+        const base = median(rest), off = (i) => Math.abs(tilt[i] - base), loose = median(rest.map((v) => Math.abs(v - base))), far = Math.max(0.012, 4 * loose);
+        let i = ph.top;
+        while (i > 0 && !(off(i) < far && off(i - 1) < far)) i--;
+        const from = i - Math.round(0.05 / dt);
+        if (loose < 0.004 && off(ph.top) > 1.5 * far && (from - ph.start) * dt > 0.4 && (ph.top - from) * dt > 0.15) { ph = { ...ph, start: from, back: Math.round((from + ph.top) / 2) }; stroke = { ...stroke, ph, tempo: (ph.top - from) / (ph.impact - ph.top) }; }
+      }
+    }
   } else ph = findPhases(hand2, torsoPx, hip2.map((h) => h[1]), shYaw, dt, img);
 
   if (!putt && ph.start < 3 && hand2[ph.start][1] < hip2[ph.start][1] - 0.25 * torsoPx) throw new SwingError('Der Anfang des Schwungs fehlt: Die Hände sind schon oben, wenn der Ausschnitt beginnt. Lass das Video beginnen, wenn du noch ruhig am Ball stehst. Ohne diese Haltung lassen sich Drehung, Aufrichten und Tempo nicht messen.');
   const before = () => Math.max(0, ph.start - Math.round((putt ? 0.3 : 0.12) / dt));
-  let drift = cameraDrift(img, before(), ph.start, pxPerM, dt);
+  const pan = () => { const feet = cameraDrift(img, before(), ph.start, pxPerM, dt); return opts.seen?.lie ? ballDrift(opts.seen.lie, feet, before(), ph.start, ph.impact, pxPerM, dt, t0) : feet; };
+  let drift = pan();
   if (!putt && drift.slice(ph.start, ph.finish).some((d) => len(d) > 0.03 * pxPerM)) {
     // Die Kamera hat sich bewegt: Phasen noch einmal ohne diese Bewegung suchen
     ph = findPhases(hand2.map((h, i) => sub(h, drift[i])), torsoPx, hip2.map((h, i) => h[1] - drift[i][1]), shYaw, dt, img.map((p, i) => p.map((q) => [q[0] - drift[i][0], q[1] - drift[i][1]])));
-    drift = cameraDrift(img, before(), ph.start, pxPerM, dt);
+    drift = pan();
   }
   // Schwungbeginn am Ball gesehen: Der Schlägerkopf ist dann schon gut eine Handbreit unterwegs
   if (opts.seen?.begin != null && !Number.isFinite(opts.begin)) {
     // Am Ball bewegt sich beim Ansprechen auch etwas: Viel früher als Hände und Schultern beginnt der Schwung nie
     const i = Math.max(Math.round((opts.seen.begin - LEAVE - t0) / dt), putt ? 0 : ph.start - Math.round(0.08 / dt));
-    if (i > 2 && Math.abs(i - ph.start) * dt < 0.6 && (ph.top - i) * dt > (putt ? 0.25 : 0.4)) {
+    // Von vorne läuft der Schläger beim Ausholen noch lange am Ball vorbei: Dort zieht das den Beginn nur vor, später wird er nie (suvi 2 und 4)
+    const late = !putt && i > ph.start && Math.abs(Math.sin(rad(shYaw[ph.start]))) < 0.7;
+    if (i > 2 && !late && Math.abs(i - ph.start) * dt < 0.6 && (ph.top - i) * dt > (putt ? 0.25 : 0.4)) {
       ph = { ...ph, start: i, back: Math.max(i + 1, ph.back) };
       if (putt) stroke = { ...stroke, ph, tempo: (ph.top - i) / (ph.impact - ph.top) };
     }
@@ -421,6 +484,8 @@ function motionOf(raw, opts) {
   if (opts.seen?.turn != null) {
     const i = Math.round((opts.seen.turn - t0) / dt);
     if (i > ph.start + 0.3 / dt && i <= ph.transition) ph = { ...ph, turned: true, top: i, high: Math.min(ph.high ?? i, i), back: ph.back < i ? ph.back : Math.round((ph.start + i) / 2) };
+    // Die Hände sinken schon ganz langsam, der Schaft senkt sich noch: Oben ist dann dazwischen (Zeitlupe suvi 4, am Bild nachgezählt)
+    else if (i > ph.transition && i - ph.transition < 0.5 * (ph.impact - ph.transition)) { const mid = Math.round((ph.transition + i) / 2); ph = { ...ph, turned: true, top: mid, transition: mid, down: Math.max(ph.down, mid + 1) }; }
   }
   // Manche nehmen zuerst nur den Schläger weg, die Hände folgen später. Der Schaft verlässt dann seine Richtung vom Ansprechen,
   // gut eine Zehntelsekunde nachdem es losging. Der Beginn wird dadurch nie später, nur früher
@@ -436,12 +501,33 @@ function motionOf(raw, opts) {
       }
     }
   }
+  // Von vorne und hinten zeigt der Schaft den Beginn am genauesten: Vom Beginn aus zurück, solange er sich noch gleichmäßig dreht
+  if (!putt && !Number.isFinite(opts.begin) && Math.abs(Math.sin(rad(shYaw[ph.start]))) < 0.7) {
+    const T = (f) => (f.t - t0) / dt, near = good.filter((f) => f.c && T(f) > ph.start - 0.45 / dt && T(f) < ph.start + 0.12 / dt);
+    if (near.length >= 8) {
+      const D = near[0].c.length, sum = near[0].c.map((_, k) => median(near.slice(0, 5).map((f) => f.c[k])));
+      let at = sum.indexOf(Math.max(...sum));
+      if (sum[at] > 45) {
+        const path = near.map((f) => {
+          const v = (q) => f.c[((q % D) + D) % D], b = [-2, -1, 0, 1, 2].map((d) => Math.round(at) + d).sort((x, y) => v(y) - v(x))[0], bow = 2 * v(b) - v(b - 1) - v(b + 1);
+          if (v(b) >= 34) at = b + (bow > 0 ? Math.max(-0.5, Math.min(0.5, (v(b + 1) - v(b - 1)) / (2 * bow))) : 0);
+          return [T(f), at];
+        });
+        const way = Math.sign(path.at(-1)[1] - path[0][1]), prior = (j) => path.findLastIndex((q) => q[0] <= path[j][0] - 0.07 / dt);
+        let j = path.findLastIndex((q) => q[0] <= ph.start), p = j < 0 ? -1 : prior(j);
+        while (p >= 0 && way * (path[j][1] - path[p][1]) >= 0.35) { j--; p = prior(j); }
+        const i = p >= 0 ? Math.round(path[j][0]) : Infinity;
+        if (i > 2 && i < ph.start) ph = { ...ph, start: i };
+      }
+    }
+  }
   // Nur der höchste Punkt oder der Treffmoment ist von Hand gesetzt: Der Beginn bleibt, wo er war
   if (Number.isFinite(opts.keep) && !Number.isFinite(opts.begin)) { const i = Math.round((opts.keep - t0) / dt); if (i >= 0 && i < (Number.isFinite(opts.top) ? Math.round((opts.top - t0) / dt) : ph.top) - 3) ph = { ...ph, start: i, back: Math.max(i + 1, ph.back) }; }
   // Beginn und höchster Punkt von Hand gesetzt (Zeiten wie in raw)
   const byHand = ['begin', 'top', 'hit'].filter((k) => Number.isFinite(opts[k])), name = putt ? 'Umkehrpunkt' : 'höchsten Punkt', frame = (t) => Math.round((t - t0) / dt), between = (a, b) => Math.round((a + b) / 2);
   if (byHand.length) {
     const at = { begin: byHand.includes('begin') ? frame(opts.begin) : ph.start, top: byHand.includes('top') ? frame(opts.top) : ph.top, hit: byHand.includes('hit') ? frame(opts.hit) : ph.impact };
+    if (byHand.includes('top') && !byHand.includes('begin') && at.begin > at.top - 3) throw new SwingError(`Dieses Bild liegt vor dem Beginn der Bewegung oder zu nah daran. Such das Bild, in dem der Schläger ${putt ? 'hinten' : 'oben'} umkehrt. Stimmt der Beginn nicht, setze zuerst ihn.`);
     if (at.begin < 0 || at.begin > at.top - 3) throw new SwingError(`Der Beginn muss vor dem ${name} liegen. Such das Bild, in dem sich der Schläger gerade vom Ball löst, und versuche es noch einmal.`);
     if (at.top > at.hit - 3 && byHand.includes('hit') && !byHand.includes('top')) throw new SwingError(`Dieses Bild liegt vor dem ${name}, den die App gefunden hat. Setze zuerst den ${name} an die richtige Stelle, danach den Treffmoment.`);
     if (at.top > at.hit - 3) throw new SwingError(`Der ${putt ? 'Umkehrpunkt' : 'höchste Punkt'} muss vor dem Treffmoment liegen. Such das Bild, in dem der Schläger umkehrt, und versuche es noch einmal.`);
@@ -456,7 +542,7 @@ function motionOf(raw, opts) {
     ph = { ...ph, finish: Math.min(n - 1, i), finishSeen: true, through: Math.min(ph.through, Math.round((ph.impact + i) / 2)) };
   }
   // Treffmoment von Hand gesetzt (opts.hit, Zeit wie in raw) oder am Ball gesehen
-  const hitAt = Number.isFinite(opts.hit) ? opts.hit : opts.seen?.hit != null ? opts.seen.hit + (putt ? 0.035 : 0) : null;
+  const hitAt = Number.isFinite(opts.hit) ? opts.hit : opts.seen?.hit != null ? opts.seen.hit + (putt && Math.abs(Math.sin(rad(shYaw[ph.start]))) < 0.7 ? 0.035 : 0) : null; // von vorne verdeckt der Putter den Ball schon kurz vor dem Treffen
   if (hitAt != null) {
     const i = Math.round((hitAt - t0) / dt), half = (a, b) => Math.round((a + b) / 2);
     if (i < ph.transition + 2) throw new SwingError(`Dieses Bild liegt vor dem ${name}, den die App gefunden hat. Setze zuerst den ${name} an die richtige Stelle, danach den Treffmoment.`);
@@ -475,17 +561,22 @@ function motionOf(raw, opts) {
   const ballDir = Math.sign(atAddress((i) => hand2[i][0] - hip2[i][0])) || 1;
   // Beim Putt drehen die Schultern kaum. Dort zeigt die Richtung der Hände im Bild, wo das Ziel liegt.
   // Von der Seite zählt, welche Schulter beim Ausholen sinkt und danach steigt: beim Rechtshänder die linke, egal von
-  // welchem Ende gefilmt wird. Ist das nicht zu sehen, gilt die Lage des Balls (Kamera hinter dem Spieler, Blick zum Ziel).
+  // welchem Ende gefilmt wird. Ist das nicht zu sehen, zählt, wohin der Ball rollt, sonst seine Lage (Kamera hinter dem Spieler, Blick zum Ziel).
+  // Der rollende Ball kommt erst danach: Ein heller Fleck am Schuh sieht manchmal genauso aus (putt3)
   const rock = (i) => { const v = []; for (let k = Math.max(0, i - 3); k <= Math.min(n - 1, i + 3); k++) v.push(img[k][11][1] - img[k][12][1]); return (mean(v) / pxPerM) * 100; };
   const tip = putt ? rock(ph.top) - rock(ph.finish) : 0;
-  const turnedRight = !putt ? mean(shYaw.slice(Math.round((ph.start + ph.top) / 2), ph.top + 1)) < atAddress((i) => shYaw[i]) : view === 'side' ? (raw.roll ? (ballDir > 0) !== (raw.roll > 0) : Math.abs(tip) > 2.5 ? tip > 0 : ballDir > 0) : (stroke.sign > 0) === (view === 'front');
+  const turnedRight = !putt ? mean(shYaw.slice(Math.round((ph.start + ph.top) / 2), ph.top + 1)) < atAddress((i) => shYaw[i]) : view === 'side' ? (Math.abs(tip) > 2.5 ? tip > 0 : raw.roll ? (ballDir > 0) !== (raw.roll > 0) : ballDir > 0) : (stroke.sign > 0) === (view === 'front');
   const hand = opts.hand && opts.hand !== 'auto' ? opts.hand : turnedRight ? 'right' : 'left';
   const offAxis = view === 'side' ? Math.abs(abs - 90) : view === 'front' ? abs : 180 - abs;
   const s = hand === 'right' ? 1 : -1; // Ziel liegt in der 3D-Szene bei +X (Rechtshänder) bzw. -X
 
   // Kamerakoordinaten -> Szene: Y nach oben, Blick zum Ball = +Z, Zielrichtung = s·X
   const ideal = view === 'side' ? 90 * Math.sign(yaw0 || s) : view === 'front' ? 0 : 180;
-  const base = offAxis > 25 ? yaw0 : ideal;
+  // Beim Putt dreht sich der Körper kaum. Zeigen Füße und Oberkörper dieselbe Schräglage, stand die Kamera neben der Puttlinie.
+  // Sonst stünde die Figur mit den Füßen schräg zum Ziel, obwohl der Spieler fast gerade steht
+  const turnedBy = (a) => norm(a - ideal), feetBy = turnedBy(atAddress((i) => deg(Math.atan2(cam[i][29][2] - cam[i][30][2], cam[i][29][0] - cam[i][30][0]))));
+  const beside = putt && view === 'side' && feetBy * turnedBy(yaw0) > 0 && Math.min(Math.abs(feetBy), offAxis) > 15;
+  const base = offAxis > 25 || beside ? yaw0 : ideal;
   const c = Math.cos(rad(base)), q = Math.sin(rad(base));
   let world = cam.map((w) => w.map(([x, y, z]) => [x * c + z * q, -y, x * q - z * c]));
 

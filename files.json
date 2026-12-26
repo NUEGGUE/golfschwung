@@ -2,28 +2,33 @@
  "files": [
   {
    "path": "arms.js",
-   "size": 27045,
-   "hash": "9a36be8183952ac3"
+   "size": 30447,
+   "hash": "127f378d0220fd70"
   },
   {
    "path": "ball.js",
-   "size": 14171,
-   "hash": "331f68a3807d0f23"
+   "size": 17926,
+   "hash": "c2b2043076d9c9a3"
   },
   {
    "path": "checks.js",
-   "size": 44489,
-   "hash": "338edb25d15a045c"
+   "size": 55571,
+   "hash": "bd7a3a76d57d9af3"
   },
   {
    "path": "club.js",
-   "size": 6749,
-   "hash": "a9890fc581ff94fb"
+   "size": 9377,
+   "hash": "0be43183b5ed4781"
   },
   {
    "path": "figure.js",
-   "size": 6797,
-   "hash": "12a55c75d8c53202"
+   "size": 7106,
+   "hash": "7672c0b9703732d2"
+  },
+  {
+   "path": "fps.js",
+   "size": 6081,
+   "hash": "5803e1da3beeb9b2"
   },
   {
    "path": "icons/icon-180.png",
@@ -42,18 +47,18 @@
   },
   {
    "path": "index.html",
-   "size": 12921,
-   "hash": "c05e26e90050a52e"
+   "size": 14958,
+   "hash": "74547d2952dacb13"
   },
   {
    "path": "locate.js",
-   "size": 4406,
-   "hash": "7ca5ffa224635051"
+   "size": 4439,
+   "hash": "e1c0769d1c6f2c8e"
   },
   {
    "path": "main.js",
-   "size": 134936,
-   "hash": "674c928182930a0b"
+   "size": 224574,
+   "hash": "6c8ce3b7f55ffb4f"
   },
   {
    "path": "manifest.webmanifest",
@@ -72,8 +77,8 @@
   },
   {
    "path": "motion.js",
-   "size": 39803,
-   "hash": "e3a9bf2574d25352"
+   "size": 48831,
+   "hash": "b096b4675562b5d6"
   },
   {
    "path": "offline.js",
@@ -82,28 +87,28 @@
   },
   {
    "path": "pose.js",
-   "size": 17538,
-   "hash": "f604831e239d33f6"
+   "size": 17941,
+   "hash": "efe6a065a40c4af1"
   },
   {
    "path": "putt-checks.js",
-   "size": 21079,
-   "hash": "ffda80935b4c47b5"
+   "size": 21578,
+   "hash": "42a0915f83db59c3"
   },
   {
    "path": "putt.js",
-   "size": 17224,
-   "hash": "12c5a668e83752e5"
+   "size": 17457,
+   "hash": "f0c9e03c91d11391"
   },
   {
    "path": "rig.js",
-   "size": 31681,
-   "hash": "69cbf32f676115c1"
+   "size": 32819,
+   "hash": "e87b91f11298eae8"
   },
   {
    "path": "sources.js",
-   "size": 13212,
-   "hash": "b7f83669320d3598"
+   "size": 13396,
+   "hash": "f68c801315a4414c"
   },
   {
    "path": "store.js",
@@ -112,18 +117,18 @@
   },
   {
    "path": "style.css",
-   "size": 36356,
-   "hash": "c12b9d3f4a3ea7c7"
+   "size": 45517,
+   "hash": "b554571e8c28ea53"
   },
   {
    "path": "swing.js",
-   "size": 27313,
-   "hash": "913ed5df1dc23568"
+   "size": 35130,
+   "hash": "462ff87c2ccf8957"
   },
   {
    "path": "terms.js",
-   "size": 4472,
-   "hash": "47fd7b56cc6c82d3"
+   "size": 6251,
+   "hash": "a9263368707ceb91"
   },
   {
    "path": "vendor/mediapipe/vision_bundle.mjs",

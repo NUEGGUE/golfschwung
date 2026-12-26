@@ -52,8 +52,9 @@ export class Stage {
     this.target.group.visible = false;
     this.dynamic.add(this.figure.group, this.target.group);
 
-    // Pfeil in Zielrichtung vor den Füßen
-    const z = 0.62, s = motion.s;
+    // Ziellinie mit Pfeil: Sie läuft durch die Stelle, an der der Schlägerkopf beim Ansprechen steht, also durch den Ball
+    const at = solver.poses[motion.ph.start], head = at && at.club.y < -0.3 ? at.grip.z + at.club.z * solver.clubLength : NaN;
+    const z = Number.isFinite(head) ? Math.min(1.4, Math.max(0.3, head)) : 0.62, s = motion.s;
     const line = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.014), new THREE.MeshBasicMaterial({ color: 0xf3efe2 }));
     line.rotation.x = -Math.PI / 2;
     line.position.set(0, 0.006, z);
@@ -117,7 +118,7 @@ export class Stage {
       // Bei schmalen Flächen weiter öffnen, damit die ausgestreckten Arme hineinpassen.
       this.camera.fov = w / h < 0.8 ? 32 / Math.max(0.55, w / h / 0.8) : 32;
       // Auf kleinen Flächen verdecken die Knöpfe oben den Kopf: Figur kleiner zeigen und nach unten rücken
-      const bar = h < 320 ? 46 : 0;
+      const bar = h < 320 || document.body.dataset.big === 'scene' ? 46 : 0;
       this.camera.fov = (2 * Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * (h / (h - bar))) * 180) / Math.PI;
       this.camera.setViewOffset(w, h, 0, -bar / 2, w, h);
     }

@@ -49,7 +49,7 @@ const RULES = [
       if (r.eyesInside === undefined) return { na: 'Der Putter war beim Ansprechen nicht sicher zu erkennen.' };
       const v = r.eyesInside, inside = v > 0, level = inside ? grade(n0(v) - 10, 1, 6) : grade(-n0(v) - 5, 1, 5);
       return {
-        level, near: !level && (n0(v) > 8 || n0(v) < -1), at: m.ph.start, value: n0(Math.abs(v)) === 0 ? 'Augen etwa über der Balllinie (0 cm)' : `Augen etwa ${n0(Math.abs(v))} cm ${inside ? 'innerhalb' : 'jenseits'} der Balllinie`, goal: 'In Ordnung: von 5 cm jenseits bis 10 cm innerhalb des Balls. Gut ist über dem Ball bis 8 cm innerhalb, genauer misst die Kamera nicht', joints: ['head'], overlay: 'eyes',
+        level, near: !level && (n0(v) > 8 || n0(v) < -1), edge: 'ab 9 cm innerhalb oder 2 cm jenseits', at: m.ph.start, value: n0(Math.abs(v)) === 0 ? 'Augen etwa über der Balllinie (0 cm)' : `Augen etwa ${n0(Math.abs(v))} cm ${inside ? 'innerhalb' : 'jenseits'} der Balllinie`, goal: 'Richtwert: über dem Ball bis 8 cm innerhalb. Bis 10 cm innerhalb oder 5 cm jenseits ist es grenzwertig, darüber ein Fehler. Genauer misst die Kamera nicht', joints: ['head'], overlay: 'eyes',
         title: inside ? 'Deine Augen sind weit innerhalb der Balllinie' : 'Deine Augen sind schon jenseits des Balls',
         what: 'Von dort aus siehst du die Linie zum Loch schräg. Das Zielen wird dadurch schwerer, und du richtest den Putter leicht daneben aus.',
         fix: inside ? 'Stell dich etwas näher an den Ball oder beuge dich ein wenig mehr aus der Hüfte vor.' : 'Stell dich etwas weiter vom Ball weg oder richte den Oberkörper leicht auf.',
@@ -63,7 +63,7 @@ const RULES = [
     run(m, r) {
       const v = m.atAddress((i) => r.cm((m.hand2[i][0] - m.sh2[i][0]) * r.dir)), far = v > 0, level = far ? grade(n0(v) - 14, 1, 8) : grade(-n0(v) - 14, 1, 8);
       return {
-        level, near: !level && n0(Math.abs(v)) > 12, at: m.ph.start, value: level ? `Hände ${n0(Math.abs(v))} cm ${far ? 'vor' : 'hinter'} den Schultern` : `Hände unter den Schultern (${n0(Math.abs(v))} cm ${far ? 'davor' : 'dahinter'})`, goal: 'Richtwert: etwa unter den Schultern, höchstens 14 cm davor oder dahinter', joints: ['leadArm', 'trailArm'], overlay: 'hang',
+        level, near: !level && n0(Math.abs(v)) > 12, edge: 'ab 13 cm', at: m.ph.start, value: level || n0(Math.abs(v)) > 12 ? `Hände ${n0(Math.abs(v))} cm ${far ? 'vor' : 'hinter'} den Schultern` : `Hände etwa unter den Schultern (${n0(Math.abs(v))} cm ${far ? 'davor' : 'dahinter'})`, goal: 'Richtwert: etwa unter den Schultern, höchstens 14 cm davor oder dahinter', joints: ['leadArm', 'trailArm'], overlay: 'hang',
         title: far ? 'Du streckst die Arme nach vorne' : 'Deine Hände sind sehr nah am Körper',
         what: far ? 'Die Arme hängen nicht, sie werden gehalten. Das spannt die Schultern an und macht aus dem Pendeln ein Schieben.' : 'Zwischen Händen und Beinen ist kaum Platz. Die Arme können nicht frei pendeln.',
         fix: far ? 'Lass die Arme locker fallen und stell dich dann so an den Ball, dass der Putter dort hinpasst.' : 'Lass die Arme frei fallen und stell dich dann etwas weiter vom Ball weg. Der Oberkörper darf sich dabei ein wenig aufrichten.',
@@ -78,7 +78,7 @@ const RULES = [
       if (r.clubSeen(...r.address) < 0.5) return { na: 'Der Putter war beim Ansprechen nicht sicher zu erkennen.' };
       const v = Math.abs(near(m.atAddress(r.shaft) - m.atAddress((i) => r.forearm(i, ['l', 'r'])))), level = grade(n0(v) - 20, 1, 15);
       return {
-        level, near: !level && n0(v) > 18, at: m.ph.start, value: `${n0(v)}° Knick zwischen Unterarmen und Schaft`, goal: 'Richtwert bis 18°, gemeldet wird erst ab 21°. Eine ganz gerade Linie ist nicht nötig', joints: ['leadArm', 'trailArm'], overlay: 'wrist',
+        level, near: !level && n0(v) > 18, at: m.ph.start, value: `${n0(v)}° Knick zwischen Unterarmen und Schaft`, goal: 'Richtwert bis 18°, 19 und 20° sind grenzwertig, ab 21° ist es ein Fehler. Eine ganz gerade Linie ist nicht nötig', joints: ['leadArm', 'trailArm'], overlay: 'wrist',
         title: 'Unterarme und Schaft bilden keine Linie',
         what: 'Der Schaft knickt an den Händen ab. Die Handgelenke müssen ihn dann im Schlag führen, statt dass Arme und Putter zusammen pendeln.',
         fix: 'Leg den Griff mehr in die Handflächen als in die Finger. Der Schaft verlängert dann die Unterarme.',
@@ -109,7 +109,7 @@ const RULES = [
       const up = r.headRise(worst), along = r.headShift(worst), level = grade(n0(max) - 4, 1, 4), vertical = Math.abs(up) > Math.abs(along);
       const where = vertical ? (up > 0 ? 'nach oben' : 'nach unten') : r.side ? (along > 0 ? 'zum Ball' : 'vom Ball weg') : along > 0 ? 'zum Ziel' : 'vom Ziel weg';
       return {
-        level, near: !level && n0(max) > 3, at: worst, value: `Kopf ${n0(max)} cm ${where}`, goal: 'In Ordnung bis 4 cm bis zum Treffmoment, gut sind höchstens 3 cm. Eine Messungenauigkeit von 1 cm ist darin schon enthalten', joints: ['head'], overlay: 'head',
+        level, near: !level && n0(max) > 3, edge: 'ab 4 cm', at: worst, value: `Kopf ${n0(max)} cm ${where}`, goal: 'Richtwert bis 3 cm, 4 cm sind grenzwertig, ab 5 cm ist es ein Fehler. Gemessen bis zum Treffmoment. Eine Messungenauigkeit von 1 cm ist darin schon enthalten', joints: ['head'], overlay: 'head',
         title: `Der Kopf wandert ${where}`,
         what: 'Mit dem Kopf wandern auch die Schultern, um die der Putter pendelt. Der Ball wird dann nicht mehr sicher in der Mitte des Schlägers getroffen, und Richtung und Länge schwanken.',
         fix: 'Schau auf die Stelle, an der der Ball liegt, und lass den Blick dort, bis der Ball weg ist. Erst dann schaust du hinterher.',
@@ -200,12 +200,12 @@ const RULES = [
       if (!m.ph.finishSeen) return { na: 'Das Video endet vor dem Ende des Durchschwungs.' };
       const v = m.stroke.through, short = v < 1, level = short ? grade(0.7 - v, 0.01, 0.3) : grade(v - 2.2, 0.01, 9);
       return {
-        level, at: m.ph.finish, value: `Durchschwung ${n1(v)} × so weit wie der Rückschwung`, goal: 'Gemeint ist der Weg des Putters, nicht die Zeit. Richtwert 0,7- bis 2,2-mal so weit wie beim Ausholen', joints: ['leadArm', 'trailArm'], overlay: 'path',
+        level, near: !level && +v.toFixed(1) > 1.5, edge: 'ab 1,6-mal', at: m.ph.finish, value: `Durchschwung ${n1(v)} × so weit wie der Rückschwung`, goal: 'Richtwert 0,7- bis 2,2-mal so weit wie beim Ausholen. Gemeint ist der Weg des Putters, nicht die Zeit', joints: ['leadArm', 'trailArm'], overlay: 'path',
         title: short ? 'Du bremst den Putter am Ball ab' : 'Dein Rückschwung ist sehr kurz',
         what: short ? 'Der Rückschwung ist viel länger als der Durchschwung. Der Putter wird am Ball langsamer, dabei verkantet er leicht, und Putts bleiben kurz.' : 'Nach dem kurzen Rückschwung musst du den Ball anschieben. Wie weit er rollt, hängt dann von der Kraft ab und nicht vom Ausschlag.',
         fix: short ? 'Hol kürzer aus und lass den Putter nach dem Ball genauso weit weiterlaufen.' : 'Hol etwas weiter aus und lass den Putter nur durchpendeln.',
         drill: ['Zwei Tees als Grenze', ['Steck je ein Tee gleich weit hinter und vor den Ball, für kurze Putts etwa 20 cm.', 'Pendle von Tee zu Tee.', '10 Putts, dann den Abstand vergrößern und schauen, wie weit der Ball rollt.']],
-        video: V.laenge, video2: V.laenge2, ok: 'Rück- und Durchschwung stehen in einem guten Verhältnis.',
+        video: V.laenge, video2: V.laenge2, ok: +v.toFixed(1) > 1.5 ? 'Der Putter läuft deutlich weiter durch, als du ausholst. Das ist noch kein Fehler. Gleichmäßiger wird die Länge, wenn du etwas weiter ausholst und ihn nur auspendeln lässt.' : 'Rück- und Durchschwung stehen in einem guten Verhältnis.',
       };
     },
   },
@@ -216,7 +216,7 @@ const RULES = [
       for (let i = m.ph.start; i <= m.ph.impact; i++) { const d = r.setupLean - r.lean(i); if (Math.abs(d) > Math.abs(max)) { max = d; worst = i; } }
       const level = grade(n0(Math.abs(max)) - 5, 1, 4);
       return {
-        level, near: !level && n0(Math.abs(max)) > 3, at: worst, value: `Oberkörper ${n0(Math.abs(max))}° ${max > 0 ? 'aufgerichtet' : 'nach vorne gesunken'}`, goal: 'In Ordnung bis 5°, gut sind höchstens 3°. Eine Messungenauigkeit von 2° ist darin schon enthalten', joints: ['spine'], overlay: 'spine',
+        level, near: !level && n0(Math.abs(max)) > 3, edge: 'ab 4°', at: worst, value: `Oberkörper ${n0(Math.abs(max))}° ${max > 0 ? 'aufgerichtet' : 'nach vorne gesunken'}`, goal: 'Richtwert bis 3°, 4 und 5° sind grenzwertig, ab 6° ist es ein Fehler. Eine Messungenauigkeit von 2° ist darin schon enthalten', joints: ['spine'], overlay: 'spine',
         title: max > 0 ? 'Du richtest dich beim Putten auf' : 'Du sinkst beim Putten nach vorne',
         what: 'Die Neigung des Oberkörpers ändert sich im Schlag. Der Abstand zum Ball ändert sich mit, und du triffst nicht mehr die Mitte des Putters.',
         fix: 'Nimm die Neigung ein und behalte sie, bis der Ball einige Meter gerollt ist. Nur die Schultern kippen.',

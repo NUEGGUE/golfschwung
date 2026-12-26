@@ -21,6 +21,7 @@
     <button id="textOnly" aria-pressed="false">Nur Text</button>
     <button id="largeBtn" aria-pressed="false" title="Große Schrift">Aa<span class="wideOnly"> Große Schrift</span></button>
     <button id="again" hidden>Meine Videos</button>
+    <button id="toTop">Nach oben</button><!-- steht hinten, sonst rücken die anderen Knöpfe beim Lesen weiter -->
   </div>
 </header>
 <nav id="tabs" aria-label="Deine Videos" hidden></nav>
@@ -31,12 +32,16 @@
       <button data-kind="swing">Voller Schwung</button><button data-kind="putt">Putt</button>
     </div>
     <div class="clubs" data-for="swing"><span id="clubsHead">Mit welchem Schläger?</span>
-      <div role="group" aria-labelledby="clubsHead"><button data-club="driver">Driver</button><button data-club="wood">Holz/Hybrid</button><button data-club="iron">Eisen</button><button data-club="wedge">Wedge</button></div>
-      <small id="clubsHint"></small></div>
+      <div role="group" aria-labelledby="clubsHead"><button data-club="driver">Driver</button><button data-club="wood">Holz/Hybrid</button><button data-club="iron">Eisen</button><button data-club="wedge">Wedge</button><button data-club="bunker">Bunkerschlag</button></div>
+      <small id="clubsHint"></small>
+      <details class="src"><summary>Welcher Schläger ist das?</summary><ul><li>Driver: der längste, mit dem größten runden Kopf.</li><li>Holz/Hybrid: runder, aber kleinerer Kopf, meist mit einer Nummer von 2 bis 7.</li><li>Eisen: flacher Kopf aus Metall mit einer Nummer, meist 4 bis 9.</li><li>Wedge: wie ein Eisen, aber stark nach hinten geneigt. Darauf steht P, A, G, S, L oder eine Zahl über 44.</li><li>Bunkerschlag: ein Schlag mit dem Wedge aus dem Sand. Ball und Stand sind dort anders, deshalb zählt er extra.</li></ul></details></div>
     <details id="person" class="src who person"><summary id="personHead">Wen filmst du?</summary>
       <label>Name<input id="personName" type="text" maxlength="30" list="persons" placeholder="leer: du selbst" autocomplete="off"></label><datalist id="persons"></datalist>
       <label>Größe in cm<input id="personTall" type="number" inputmode="numeric" min="80" max="230" placeholder="zum Beispiel 175"></label>
+      <p id="personSay" class="error" role="alert" hidden></p>
       <small>Freiwillig. Mit der Größe stimmen die Zentimeter besser, vor allem bei Kindern. Mit Namen bleiben Verlauf und Fazit je Person getrennt.</small></details>
+    <label class="check softAsk"><input id="personSoft" type="checkbox">Rücken oder Gelenke empfindlich, künstliches Gelenk? Sanfte Übungen zeigen</label>
+    <div id="goals" class="sum" hidden></div>
     <label id="drop" class="drop" for="file">
       <strong data-for="swing">Schwungvideos auswählen</strong>
       <span data-for="swing">Eins oder mehrere, zum Beispiel von der Seite und von vorne. Sie bleiben auf deinem Gerät.</span>
@@ -48,7 +53,7 @@
     <p id="undo" class="undo" role="status" hidden></p>
     <div id="saved" hidden>
       <div class="savedHead"><h2>Deine Videos</h2><div id="filter" class="filter" role="group" aria-label="Liste filtern"></div></div>
-      <input id="find" type="search" class="find" placeholder="Suchen: Name, Notiz oder Fehler" aria-label="Videos durchsuchen" hidden>
+      <input id="find" type="search" class="find" placeholder="Suchen: Person, Notiz oder Fehler" aria-label="Videos durchsuchen" hidden>
       <div id="savedList"></div>
       <p id="savedInfo" class="soft"></p>
     </div>
@@ -116,6 +121,7 @@
   <section class="prepform">
     <button id="prepBack" class="back" hidden>‹ Zurück zum Ergebnis</button>
     <p id="error" class="error" role="alert" hidden></p>
+    <button id="retry" class="primary" style="margin-bottom:1rem" hidden>Nochmal versuchen</button>
     <h2 id="prepTitle"></h2>
     <p id="prepText"></p>
     <div id="swings" class="chips" hidden></div>
@@ -123,7 +129,7 @@
     <label>Ende <output id="toOut"></output><input id="to" type="range" min="0" step="0.01"></label>
     <div class="pair">
       <label>Art<select id="art"><option value="swing">Voller Schwung</option><option value="putt">Putt</option></select></label>
-      <label id="clubLabel">Schläger<select id="club"><option value="">Keine Angabe</option><option value="driver">Driver</option><option value="wood">Holz/Hybrid</option><option value="iron">Eisen</option><option value="wedge">Wedge</option></select></label>
+      <label id="clubLabel">Schläger<select id="club"><option value="">Keine Angabe</option><option value="driver">Driver</option><option value="wood">Holz/Hybrid</option><option value="iron">Eisen</option><option value="wedge">Wedge</option><option value="bunker">Bunkerschlag</option></select></label>
       <label>Perspektive<select id="view"><option value="auto">Automatisch</option><option value="side">Von der Seite (Down-the-Line)</option><option value="front">Von vorne (Face-on)</option><option value="rear">Von hinten</option></select></label>
       <label>Spielseite<select id="hand"><option value="auto">Automatisch</option><option value="right">Rechtshänder</option><option value="left">Linkshänder</option></select></label>
       <label>Zeitlupe<select id="slow"><option value="auto">Automatisch</option><option value="1">Keine</option><option value="2">2-fach verlangsamt</option><option value="4">4-fach verlangsamt</option><option value="8">8-fach verlangsamt</option></select></label>
@@ -135,7 +141,7 @@
 </main>
 
 <main id="result" hidden>
-  <figure class="pane film"><div class="canvasbox"><canvas id="film"></canvas><div class="pens"><button id="pen" aria-pressed="false">Linie ziehen</button><button id="penOff" hidden>Letzte löschen</button></div><button class="big" data-big="film" aria-label="Video vergrößern" title="Vergrößern">⤢</button></div><output id="now" aria-label="Stelle im Video"></output><figcaption id="filmCap"></figcaption></figure>
+  <figure class="pane film"><div class="canvasbox"><canvas id="film"></canvas><div class="pens"><button id="pen" aria-pressed="false">Linie ziehen</button><button id="penOff" hidden>Letzte löschen</button><button id="penAll" hidden>Alle löschen</button></div><button class="big" data-big="film" aria-label="Video vergrößern" title="Vergrößern">⤢</button></div><output id="now" aria-label="Stelle im Video"></output><figcaption id="filmCap"></figcaption></figure>
   <div class="pane scene">
     <div class="canvasbox"><canvas id="scene" aria-label="3D-Modell des Schwungs. Zum Drehen ziehen."></canvas>
     <button class="big" data-big="scene" aria-label="3D-Modell vergrößern" title="Vergrößern">⤢</button>
@@ -146,6 +152,7 @@
       <li class="k-lead" id="legLead"></li><li class="k-trail" id="legTrail"></li>
       <li class="k-path back" id="legBack">Hände zurück</li><li class="k-path down" id="legDown">Hände runter</li>
       <li class="k-target" id="legTarget" hidden>So wäre es besser</li>
+      <li class="k-guess" id="legGuess" hidden>Nur geschätzt<span class="aimed"> aus diesem Blick</span></li>
     </ul>
   </div>
   <aside id="notes" class="notes"></aside>
@@ -158,6 +165,8 @@
       <div id="opts" class="opts">
       <label class="check"><input id="autostop" type="checkbox" checked>An Fehlern stoppen</label>
       <label class="check"><input id="showTarget" type="checkbox" checked>Verbesserung zeigen</label>
+      <label class="check"><input id="showBody" type="checkbox" checked>Körperlinien im Video</label>
+      <label class="check"><input id="showPlane" type="checkbox"><span>Schaftebene<span id="planeSay"></span></span></label>
       <label class="check"><input id="showPath" type="checkbox" checked>Weg der Hände</label>
       <label class="check"><input id="largeText" type="checkbox">Große Schrift</label>
       </div>
@@ -167,13 +176,13 @@
 </main>
 <main id="compare" hidden>
   <div class="cmpFilms">
-    <figure class="pane film"><div class="canvasbox"><canvas id="cmpA"></canvas></div><figcaption id="cmpCapA"></figcaption></figure>
-    <figure class="pane film"><div class="canvasbox"><canvas id="cmpB"></canvas></div><figcaption id="cmpCapB"></figcaption></figure>
+    <figure class="pane film"><div class="canvasbox"><canvas id="cmpA"></canvas><button class="solo" data-solo="A" aria-label="Linkes Video vergrößern" title="Vergrößern">⤢</button></div><figcaption id="cmpCapA"></figcaption></figure>
+    <figure class="pane film"><div class="canvasbox"><canvas id="cmpB"></canvas><button class="solo" data-solo="B" aria-label="Rechtes Video vergrößern" title="Vergrößern">⤢</button></div><figcaption id="cmpCapB"></figcaption></figure>
   </div>
   <div class="cmpBar">
     <div id="cmpPhases" class="chips"></div>
     <input id="cmpSeek" type="range" min="0" max="3" step="0.005" value="0" aria-label="Stelle in beiden Videos">
-    <div class="row"><button id="cmpPlay" class="primary">Abspielen</button><button id="cmpBack">Zurück zum Ergebnis</button></div>
+    <div class="row"><button id="cmpPlay" class="primary">Abspielen</button><button id="cmpPrev" aria-label="Ein Bild zurück">‹</button><button id="cmpNext" aria-label="Ein Bild vor">›</button><select id="cmpSpeed" aria-label="Tempo"><option value="0.1">10 %</option><option value="0.25" selected>25 %</option><option value="0.5">50 %</option><option value="1">100 %</option></select><button id="cmpBack">Zurück zum Ergebnis</button></div>
   </div>
   <div id="cmpTable" class="cmpTable"></div>
 </main>

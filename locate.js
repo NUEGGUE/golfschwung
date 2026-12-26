@@ -11,7 +11,7 @@ export function locate(raw, opts, fixed) {
   let best = null, error = null;
   for (const slow of fixed ? [fixed] : [1, 2, 4, 8]) {
     try {
-      const m = buildMotion(realTime(raw, slow), opts);
+      const m = buildMotion(realTime(raw, slow), { ...opts, rough: true });
       const off = strange(m);
       if (!best || off < best.off - (m.view === 'side' ? 0.75 : 0.4)) best = { off, slow, hit: m.time(m.ph.impact) * slow, start: m.time(m.ph.start) * slow, top: m.time(m.ph.top) * slow, end: m.time(m.ph.finish) * slow };
     } catch (e) { if (!(e instanceof SwingError)) throw e; error ??= e; }
@@ -28,7 +28,7 @@ export function locate(raw, opts, fixed) {
       const cut = { ...raw, frames: raw.frames.filter((f) => f.t > t - before * slow && f.t < t + after * slow) };
       if (cut.frames.length < 20) continue;
       try {
-        const m = buildMotion(realTime(cut, slow), { ...opts, ballAt: t / slow }), hit = m.time(m.ph.impact) * slow, off = strange(m);
+        const m = buildMotion(realTime(cut, slow), { ...opts, rough: true, ballAt: t / slow }), hit = m.time(m.ph.impact) * slow, off = strange(m);
         if ((m.ph.finish - m.ph.impact) * m.dt < 0.15 || Math.abs(hit - t) > 0.25 * slow || off > 1.6 || (found && off > found.off - (slow > found.slow ? 0.4 : 0.05))) continue;
         found = { off, slow, ballAt: t, hit, start: m.time(m.ph.start) * slow, top: m.time(m.ph.top) * slow, end: m.time(m.ph.finish) * slow };
       } catch (e) { if (!(e instanceof SwingError)) throw e; }

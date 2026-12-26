@@ -131,6 +131,36 @@ function follow(frames, bare, m, putt, more = 0.02) {
   return got;
 }
 
+// Von der Seite wandert der Schaft im Bild von oben nach vorne zum Ball hin und wieder zurück. Gesucht ist die deutlichste Folge von Linien, die
+// genau so einen Bogen macht. Linien, die an ihrer Stelle stehen bleiben (Horizont, Arm), zählen nicht. Zurück kommt eine Liste [Bild, Richtung]
+function archAtTop(clear, bare, m, pace) {
+  const { ph } = m, a = m.time(ph.top) - 0.28 * pace, b = Math.min(m.time(ph.impact) - 0.08 * pace, m.time(ph.transition) + 0.18 * pace), ids = clear.map((_, j) => j).filter((j) => clear[j].t >= a && clear[j].t <= b);
+  if (ids.length < 8) return [];
+  const near = (c, k) => Math.max(c[(k + DIRS - 1) % DIRS], c[k], c[(k + 1) % DIRS]), still = Array.from({ length: DIRS }, (_, k) => ids.filter((j) => near(clear[j].c, k) >= 36).length > 0.45 * ids.length);
+  // Winkel im Bild: 0 zeigt waagerecht zum Ball, -90 nach oben
+  const up = (k) => { const g = ((k / DIRS) * 360 + 180) % 360 - 180; return m.ballDir > 0 ? g : g > 0 ? 180 - g : -180 - g; };
+  const nodes = [];
+  ids.forEach((j, n) => bare[j].c.forEach((v, k) => { if (v >= 36 && !still[k] && v >= near(bare[j].c, k) && up(k) > -140 && up(k) < 70) nodes.push({ j, n, k, v, g: up(k) }); }));
+  let best = null;
+  for (const q of nodes) {
+    q.rise = { sum: q.v - 30, len: 1, from: null, low: q.g }; q.fall = null;
+    for (const p of nodes) {
+      if (p.n >= q.n) break;
+      const wait = Math.max(1, (clear[q.j].t - clear[p.j].t) / m.gap), hop = q.g - p.g, cost = 6 * (q.n - p.n - 1);
+      if (clear[q.j].t - clear[p.j].t > 0.13 * pace || Math.abs(hop) > 9 + 24 * wait) continue;
+      if (hop >= -3 && p.rise.sum + q.v - 30 - cost > q.rise.sum) q.rise = { sum: p.rise.sum + q.v - 30 - cost, len: p.rise.len + 1, from: p, way: 'rise', low: p.rise.low };
+      if (hop <= 3) for (const way of ['rise', 'fall']) {
+        const s = p[way]; if (!s || (way === 'rise' && p.g - s.low < 40)) continue;
+        if (!q.fall || s.sum + q.v - 30 - cost > q.fall.sum) q.fall = { sum: s.sum + q.v - 30 - cost, len: s.len + 1, from: p, way, peak: way === 'rise' ? p.g : s.peak };
+      }
+    }
+    if (q.fall && q.fall.peak - q.g >= 40 && q.fall.len >= 7 && q.fall.len >= 0.5 * ids.length && (!best || q.fall.sum > best.fall.sum)) best = q;
+  }
+  const out = [];
+  for (let q = best, way = 'fall'; q; ) { out.unshift([q.j, q.k, q.g]); const s = q[way]; way = s.way; q = s.from; }
+  return out;
+}
+
 // Wann kehrt der Schläger oben um? Nur wo der Schaft davor und danach deutlich zu verfolgen ist, sonst null. Zeit wie in raw.
 // Genau oben liegt er oft vor Armen oder Bäumen und ist kurz nicht zu sehen. Dann zählt die Mitte zwischen den beiden
 // Augenblicken, in denen er auf dem Hin- und auf dem Rückweg gleich weit gedreht ist
@@ -139,7 +169,7 @@ export function turnOfClub(m, raw) {
   const clear = withoutThrough(withoutEdges(raw.frames.filter((f) => f.p && f.c), m, false), false), track = follow(clear, withoutArms(clear, m, false), m, false, more);
   const a = m.time(ph.back), b = m.time(ph.transition) + more, list = [];
   clear.forEach((f, j) => { if (track[j] >= 0 && f.t >= a && f.t <= b) list.push([f.t, track[j]]); });
-  if (list.length < 7) return null;
+  if (list.length < 7) return plainTurn(clear, a, b, m, pace);
   for (let i = 1; i < list.length; i++) list[i][1] = list[i - 1][1] + ((((list[i][1] - list[i - 1][1]) % DIRS) + 1.5 * DIRS) % DIRS) - DIRS / 2; // ohne Sprung bei 360°
   let best = null;
   for (const sign of [1, -1]) {
@@ -147,7 +177,7 @@ export function turnOfClub(m, raw) {
     if (top - v[0] < 8 || top - Math.min(...v.slice(last)) < 6 || (best && best.rise > top - v[0])) continue;
     best = { rise: top - v[0], v, top, at, last };
   }
-  if (!best) return null;
+  if (!best) return plainTurn(clear, a, b, m, pace);
   const { v, top, at, last } = best, T = (i) => list[i][0], wide = 3.5 * m.gap;
   // Auf dem Weg nach oben und zurück darf er nicht hin und her springen
   for (let i = Math.max(1, at - 5); i < Math.min(v.length, last + 5); i++) if ((i <= at ? v[i - 1] - v[i] : i > last ? v[i] - v[i - 1] : 0) > 3) return null;
@@ -158,6 +188,33 @@ export function turnOfClub(m, raw) {
   const cross = (p, q) => (v[p] === v[q] || p === q ? T(p) : T(p) + ((X - v[p]) / (v[q] - v[p])) * (T(q) - T(p))), up = i < at && v[i] < X ? cross(i, i + 1) : T(i), down = j > last && v[j] < X ? cross(j - 1, j) : T(j);
   // Langsam erreicht, schnell verlassen: Der letzte ruhige Augenblick zählt mehr. Über eine Lücke hinweg gilt fast die Mitte
   return down - up < 0.45 * pace ? up + (gap ? 0.55 : 0.7) * (down - up) : null;
+}
+
+// Holt jemand nur wenig weiter aus, dreht sich der Schaft im Bild oben kaum. Ist er dabei durchgehend als lange, klare Linie zu
+// sehen, zählt auch eine kleine Umkehr
+function plainTurn(clear, a, b, m, pace) {
+  const peaks = clear.filter((f) => f.t >= a && f.t <= b && f.o).map((f) => [f.t, f.c.map((v, k) => [k, Math.min(v, 1.2 * outer(f, k))]).filter(([k, v]) => v >= 42 && f.c[k] >= f.c[(k + 1) % DIRS] && f.c[k] >= f.c[(k + DIRS - 1) % DIRS])]);
+  const turn = (k, from) => (((k - from) % DIRS) + 1.5 * DIRS) % DIRS - DIRS / 2;
+  let list = [];
+  peaks.forEach(([, p], j0) => p.forEach(([k0]) => {
+    const got = [[peaks[j0][0], k0]];
+    for (const way of [1, -1]) for (let j = j0 + way, k = k0, t = peaks[j0][0]; j >= 0 && j < peaks.length; j += way) {
+      const wait = Math.abs(peaks[j][0] - t); if (wait > 0.09 * pace) break;
+      const next = peaks[j][1].map(([q]) => k + turn(q, k)).filter((q) => Math.abs(q - k) <= 2 + 1.5 * (wait / m.gap)).sort((x, y) => Math.abs(x - k) - Math.abs(y - k))[0];
+      if (next != null) { k = next; t = peaks[j][0]; got[way > 0 ? 'push' : 'unshift']([t, k]); }
+    }
+    if (got.length > list.length) list = got;
+  }));
+  if (list.length < 9) return null;
+  const mid3 = list.map((_, i) => { const q = list.slice(Math.max(0, i - 1), i + 2).map((x) => x[1]).sort((x, y) => x - y); return q[q.length >> 1]; });
+  let best = null;
+  for (const sign of [1, -1]) {
+    const v = mid3.map((q) => q * sign), top = Math.max(...v), at = v.indexOf(top), last = v.lastIndexOf(top), rise = top - Math.min(...v.slice(0, at + 1)), fall = top - Math.min(...v.slice(last));
+    if (at < 2 || last > v.length - 4 || rise < (at >= 5 ? 2 : 3) || fall < 5 || (best && best.size > rise + fall)) continue;
+    let i = at, j = last; while (i > 0 && v[i] > top - 1.5) i--; while (j < v.length - 1 && v[j] > top - 1.5) j++;
+    best = { size: rise + fall, up: list[i][0], down: list[j][0] };
+  }
+  return best && best.down - best.up < 0.45 * pace ? best.up + 0.6 * (best.down - best.up) : null;
 }
 
 export function completeSwing(m, raw) {
@@ -172,13 +229,18 @@ export function completeSwing(m, raw) {
   // Beim Putt pendeln Arme und Schläger zusammen um die Schultern
   const pend = putt && pendulumTurn(m);
   // Der Schläger bleibt im Abschwung lange hinter den Händen (Lag): Waagerecht ist er erst rund 65 Millisekunden vor dem Treffen
-  const flatAt = ph.impact - Math.max(1, Math.round(Math.min(0.065 / m.dt, 0.35 * (ph.impact - ph.transition))));
-  const clubTurn = putt ? pend : curve([[ph.start, 0], [ph.back, -88], [ph.top, -258], [ph.transition, -258], [flatAt, -92], [ph.impact, 0], [level, 85], ...(up < ph.finish - 2 ? [[up, 172]] : []), [ph.finish, 285]]);
+  let flatAt = ph.impact - Math.max(1, Math.round(Math.min(0.065 / m.dt, 0.35 * (ph.impact - ph.transition)))), lag = [];
+  const turns = () => curve([[ph.start, 0], [ph.back, -88], [ph.top, -258], [ph.transition, -258], ...lag, [flatAt, -92], [ph.impact, 0], [level, 85], ...(up < ph.finish - 2 ? [[up, 172]] : []), [ph.finish, 285]]);
+  let clubTurn = putt ? pend : turns();
   const armTurn = putt ? pend : curve([[ph.start, 3], [ph.back, -58], [ph.top, -140], [ph.transition, -140], [ph.down, -48], [ph.impact, 8], [ph.through, 62], [ph.finish, 150]]);
 
   // Bildrichtung -> Szene. cam[0]: Bild nach rechts, cam[1]: Bild nach unten
   const right = side ? [0, 0, m.ballDir] : m.view === 'front' ? [1, 0, 0] : [-1, 0, 0];
   const clear = withoutThrough(withoutEdges(raw.frames.filter((f) => f.p && f.c), m, putt), putt), bare = withoutArms(clear, m, putt), track = follow(clear, bare, m, putt);
+  // Ganz oben keine Spur: Vor einem Waldrand oder mit wenigen Bildern je Sekunde reißt sie leicht ab. Dann zählt der ganze Bogen
+  const upTop = (f) => f.t > m.time(ph.top) - 0.05 * pace && f.t <= m.time(ph.transition) + 0.02;
+  const arch = !putt && side && !clear.some((f, j) => track[j] >= 0 && upTop(f)) ? archAtTop(clear, bare, m, pace) : [];
+  for (const [j, k] of arch) track[j] = k;
   const frames = bare.map((f, j) => (track[j] < 0 ? f : { ...f, c: f.c.map((v, k) => { const e = Math.abs(k - track[j]); return Math.min(e, DIRS - e) < 2 ? Math.max(clear[j].c[k], 78) : v; }) }));
 
   // Neigung der Schwungebene aus dem Schläger beim Ansprechen (nur von der Seite sichtbar)
@@ -268,6 +330,18 @@ export function completeSwing(m, raw) {
     }
   }
 
+  // Von der Seite zeigt der waagerechte Schläger im Abschwung zur Kamera: Davor steht der Schaft im Bild nach oben, danach nach unten.
+  // Dieser Wechsel ist zu sehen und genauer als der übliche Wert. Kurz davor dreht sich der Schläger mit rund 2000 Grad je Sekunde
+  if (side && !putt) {
+    const fall = found.filter((f) => f.conf > 0.6 && f.t > m.time(ph.transition) && f.t < m.time(ph.impact) + 0.02), high = fall.filter((f) => Math.sin(f.a) < -0.35).at(-1), low = high && fall.find((f) => f.t > high.t && Math.sin(f.a) > 0.35);
+    if (low && low.t - high.t < 0.05 * pace) {
+      const at = m.index((low.t + high.t) / 2), early = at - (0.024 * pace) / m.dt;
+      flatAt = Math.min(ph.impact - (0.03 * pace) / m.dt, Math.max(ph.impact - (0.1 * pace) / m.dt, at));
+      if (early > ph.transition + 2) lag = [[flatAt - (0.024 * pace) / m.dt, -138]];
+      clubTurn = turns();
+    }
+  }
+
   // Welche Stelle der Schwungbahn passt zur gesehenen Richtung? Nicht jeder ist im selben Moment gleich weit
   const nearest = (i, u) => {
     const p0 = clubTurn(i), a = Math.atan2(u[1], u[0]);
@@ -322,14 +396,8 @@ export function completeSwing(m, raw) {
   // Wie weit über oder unter der Waagerechten liegt der Schläger am höchsten Punkt? Aus Richtung und sichtbarer Länge,
   // ohne die Perspektive: Was von der Kamera weg zeigt, läuft im Bild auf den Horizont zu
   if (!putt) {
-    const len = { driver: 1.08, wood: 1.02, iron: 0.88, wedge: 0.84 }[m.club] ?? 0.96, list = [], drop = [], look = [], round = Math.round(0.04 / m.dt);
-    frames.forEach((f, q) => {
-      // Verfolgt, oder sicher erkannt und auch weiter außen zu sehen, wo kein Arm hinreicht
-      const i = Math.round(m.index(f.t)), sure = found[q]?.conf > 0.8 && Math.round((found[q].a / (2 * Math.PI)) * DIRS + DIRS) % DIRS;
-      const k = track[q] >= 0 ? track[q] : sure !== false && outer(clear[q], sure) > 45 ? sure : -1, a = (k / DIRS) * Math.PI * 2;
-      if (k < 0 || !clear[q].l || (m.turned ? Math.abs(i - ph.top) > Math.max(round, Math.round((0.06 * pace) / m.dt)) : i < Math.min(ph.top, ph.high ?? ph.top) - round || i > ph.transition + round)) return;
-      const px = [-1, 0, 1].map((e) => clear[q].l[(k + e + DIRS) % DIRS]).sort((x, y) => y - x)[0] / 1000 * m.height / m.pxPerM;
-      if (!px) return;
+    const len = { driver: 1.08, wood: 1.02, iron: 0.88, wedge: 0.84, bunker: 0.84 }[m.club] ?? 0.96, list = [], drop = [], look = [], round = Math.round(0.04 / m.dt);
+    const put = (i, a, px) => {
       const { far, at } = m.persp(i), I = [Math.cos(a) * px, Math.sin(a) * px];
       let lat = [I[0] / len, I[1] / len];
       if (side) for (let e = 0; e < 8; e++) {
@@ -340,7 +408,36 @@ export function completeSwing(m, raw) {
       // nicht davon ab, wie lang der Schläger ist
       const seenAt = (Math.atan2(I[1], Math.abs(I[0])) * 180) / Math.PI; look.push(seenAt);
       if (!side && Math.hypot(...I) > 0.3 * len) list.push(seenAt); else list.push((Math.asin(Math.max(-1, Math.min(1, lat[1]))) * 180) / Math.PI); drop.push((Math.asin(Math.max(-1, Math.min(1, I[1] / len))) * 180) / Math.PI);
+    };
+    frames.forEach((f, q) => {
+      // Verfolgt, oder sicher erkannt und auch weiter außen zu sehen, wo kein Arm hinreicht
+      const i = Math.round(m.index(f.t)), sure = found[q]?.conf > 0.8 && Math.round((found[q].a / (2 * Math.PI)) * DIRS + DIRS) % DIRS;
+      const k = track[q] >= 0 ? track[q] : sure !== false && outer(clear[q], sure) > 45 ? sure : -1, a = (k / DIRS) * Math.PI * 2;
+      if (k < 0 || !clear[q].l || (m.turned ? Math.abs(i - ph.top) > Math.max(round, Math.round((0.06 * pace) / m.dt)) : i < Math.min(ph.top, ph.high ?? ph.top) - round || i > ph.transition + round)) return;
+      const px = [-1, 0, 1].map((e) => clear[q].l[(k + e + DIRS) % DIRS]).sort((x, y) => y - x)[0] / 1000 * m.height / m.pxPerM;
+      if (px) put(i, a, px);
     });
+    // Holt jemand zu weit aus, liegt der Schaft nah an den Händen auf dem Arm und schaut erst hinter der Schulter hervor. Dort draußen
+    // ist er dann mehrere Bilder lang an derselben Stelle eine klare Linie, die es beim Ausholen noch nicht gab. Wie weit er reicht, sagt
+    // der Anteil der äußeren Strecke, auf dem er zu sehen ist. Nur deutlich nach unten: Flacher liegen Mützenschirm und Horizont
+    if (side && list.length < 3) {
+      const from = ph.top - Math.round((0.13 * pace) / m.dt), hits = [], early = clear.filter((f) => f.o && m.index(f.t) > ph.start && m.index(f.t) < ph.back + 0.4 * (ph.top - ph.back));
+      clear.forEach((f) => {
+        const i = Math.round(m.index(f.t)); if (!f.o || i < from || i > ph.transition + round) return;
+        const k = f.o.indexOf(Math.max(...f.o)); if (f.o[k] >= 52) hits.push([i, k, f.o[k]]);
+      });
+      const mid = hits.map((h) => h[1]).sort((x, y) => x - y)[hits.length >> 1], dip = Math.sin((mid / DIRS) * Math.PI * 2), same = hits.filter((h) => Math.abs(h[1] - mid) < 3);
+      if (dip > 0.36 && dip < 0.9 && same.length >= 4 && same.length >= 0.75 * hits.length && early.filter((f) => outer(f, mid) > 30).length < 0.2 * early.length) {
+        for (const l of [list, drop, look]) l.length = 0;
+        for (const [i, k, o] of same) put(Math.min(m.n - 1, Math.max(0, i)), (k / DIRS) * Math.PI * 2, ((o >= 60 ? 1.75 : 1.05 + 0.0055 * o) * m.torsoPx) / m.pxPerM);
+      }
+    }
+    // Aus dem Bogen zählen die Bilder rund um seinen Scheitel
+    const crown = Math.max(...arch.map((q) => q[2]));
+    if (arch.length) {
+      for (const l of [list, drop, look]) l.length = 0;
+      for (const [j, k, g] of arch) if (g >= crown - 20 && clear[j].l) { const px = [-1, 0, 1].map((e) => clear[j].l[(k + e + DIRS) % DIRS]).sort((x, y) => y - x)[0] / 1000 * m.height / m.pxPerM; if (px) put(Math.min(m.n - 1, Math.max(0, Math.round(m.index(clear[j].t)))), (k / DIRS) * Math.PI * 2, px); }
+    }
     for (const l of [list, drop, look]) l.sort((x, y) => x - y);
     m.topClub = list.length >= 3 ? { below: list[Math.floor(list.length * 0.6)], seen: drop[Math.floor(drop.length * 0.6)], look: look[Math.floor(look.length * 0.6)], spread: list[Math.floor(list.length * 0.85)] - list[Math.floor(list.length * 0.15)], n: list.length } : null;
   }

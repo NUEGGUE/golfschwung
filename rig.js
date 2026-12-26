@@ -109,6 +109,7 @@ export class Solver {
 
   // Perspektive: Bei naher Kamera erscheint die ferne Schulter tiefer und der ferne Fuß höher, als sie sind.
   // Beide Füße stehen beim Ansprechen auf gleicher Höhe, daraus folgt der Kameraabstand. Ergebnis: 1/Abstand in 1/m.
+  // Gelingt das nicht, gilt fast das übliche Handy-Objektiv: Ganz ohne Perspektive hinge der Figur die hintere Schulter zu hoch
   nearness() {
     const m = this.m; if (m.view !== 'side') return 0;
     const v = [], c = Math.cos(rad(m.base)), s = Math.sin(rad(m.base));
@@ -117,9 +118,9 @@ export class Solver {
       if (Math.min(im[27][2], im[28][2]) < 0.4) continue;
       const div = y(27) * d(27) - y(28) * d(28); if (Math.abs(div) > 1) v.push((y(28) - y(27)) / div);
     }
-    if (v.length < 5) return 0;
-    const f = v.sort((a, b) => a - b)[v.length >> 1];
-    return THREE.MathUtils.clamp(f, 0, m.pxPerM / (0.78 * Math.max(m.width, m.height))); // nicht näher als mit üblichem Handy-Objektiv möglich
+    const most = m.pxPerM / (0.78 * Math.max(m.width, m.height)), f = v.length < 5 ? 0 : v.sort((a, b) => a - b)[v.length >> 1];
+    if (m.kind === 'putt') return THREE.MathUtils.clamp(f, 0, most);
+    return THREE.MathUtils.clamp(f, 0.75 * most, most); // nicht näher als mit üblichem Handy-Objektiv möglich
   }
 
   // Was im Bild sichtbar ist, kommt aus dem Bild. Nur die Tiefe stammt aus der 3D-Schätzung.
@@ -173,6 +174,15 @@ export class Solver {
       d.normalize();
       if (!it && M.view === 'side') { const t = goal.dot(away), x = d.dot(away); goal.addScaledVector(away, -t).setLength(1).multiplyScalar(Math.sqrt(1 - (x + (t - x) * 0.3) ** 2)).addScaledVector(away, x + (t - x) * 0.3); }
       if (it < 4) q.Spine2.premultiply(new Q().setFromUnitVectors(d, goal));
+    }
+    // Hängt der Schläger nach unten, steht die hintere Hand tiefer am Griff und mit ihr die hintere Schulter. Von der Seite ist diese
+    // Schräge der Schulterlinie zu sehen, aber durch die Perspektive unsicher: Weniger als übliche 9 Grad sind es nicht, sonst reicht
+    // der hintere Arm nicht bis vor den Körper. Die Wirbelsäule nimmt sie oben noch auf
+    if (M.view === 'side' && M.kind !== 'putt') {
+      const c = hint.club, hang = lim((-c[1] - 0.2) / 0.25, 0, 1) * lim((0.5 - Math.abs(c[0])) / 0.35, 0, 1), now = X.clone().applyQuaternion(q.Spine2);
+      const lead = M.lead === 'l' ? 1 : -1, want = Math.max(rad(9), lead * Math.asin(lim(sx.y, -1, 1)));
+      const miss = lim(lead * want - Math.asin(lim(now.y, -1, 1)), -rad(14), rad(14)) * hang;
+      if (Math.abs(miss) > 1e-3) q.Spine2.premultiply(new Q().setFromAxisAngle(new THREE.Vector3(-now.z, 0, now.x).normalize().multiplyScalar(-1), -miss));
     }
 
     // Füße: der vordere bleibt stehen und dreht erst mit, wenn Hüfte und Knie nicht weiter können.

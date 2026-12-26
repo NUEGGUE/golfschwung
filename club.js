@@ -72,6 +72,41 @@ export function clubProfile(ctx, hand, torso, still) {
   return { c: out, o: far, l: reach };
 }
 
+// Oben sind die Hände oft hinter dem Kopf versteckt und nur geschätzt, manchmal eine Handbreit daneben. Ist von dort kein
+// Schaft zu sehen, wird ringsum nach der Stelle gesucht, von der die deutlichste lange Linie ausgeht
+const AROUND = [0.2, 0.38].flatMap((r) => Array.from({ length: 10 }, (_, k) => [r * Math.cos(k * Math.PI / 5), r * Math.sin(k * Math.PI / 5)]));
+export function clubNear(ctx, hand, torso, still, first) {
+  const best = (q) => (q ? Math.max(...q.c.map((v, k) => Math.min(v, q.o[k] * 1.2))) : 0);
+  let top = best(first), out = first;
+  if (top >= 45) return first;
+  const spots = AROUND.map(([x, y]) => [hand[0] + x * torso, hand[1] + y * torso]).map((h) => [clubGlance(ctx, h, torso, still), h]).sort((a, b) => b[0] - a[0]).slice(0, 3);
+  for (const [seen, h] of spots) if (seen > 0.3) { const q = clubProfile(ctx, h, torso, still), v = best(q); if (v > Math.max(45, top + 12)) { top = v; out = { ...q, h: [h[0] - hand[0], h[1] - hand[1]].map((d) => Math.round((d / torso) * 100) / 100) }; } }
+  return out;
+}
+// Schneller Blick von einer Stelle aus: Wie deutlich ist die beste lange dünne Linie? 0 bis 1
+function clubGlance(ctx, hand, torso, still) {
+  const R = Math.ceil(torso * 1.6), x0 = Math.max(0, Math.floor(hand[0] - R)), y0 = Math.max(0, Math.floor(hand[1] - R)), w = Math.min(ctx.canvas.width - x0, 2 * R), h = Math.min(ctx.canvas.height - y0, 2 * R);
+  if (w < 20 || h < 20) return 0;
+  const px = ctx.getImageData(x0, y0, w, h).data, W = ctx.canvas.width, gap = Math.max(2.5, torso * 0.026), step = Math.max(1, torso * 0.03);
+  const at = (x, y) => { const a = Math.round(x) - x0, b = Math.round(y) - y0; return a < 0 || b < 0 || a >= w || b >= h ? NaN : gray(px, b * w + a); };
+  let best = 0;
+  for (let k = 0; k < DIRS * 1.5; k++) {
+    const u = (k / (DIRS * 1.5)) * Math.PI * 2, c = Math.cos(u), s = Math.sin(u);
+    for (let off = -5; off <= 5; off++) {
+      const o = off * torso * 0.02; let pos = 0, neg = 0, n = 0;
+      for (let r = torso * 0.35; r < torso * 1.5; r += step) {
+        const x = hand[0] + c * r - s * o, y = hand[1] + s * r + c * o, m = at(x, y), a = at(x - s * gap, y + c * gap), b = at(x + s * gap, y - c * gap);
+        n++;
+        if (Number.isNaN(m + a + b)) continue;
+        const dark = Math.min(a, b) - m, light = m - Math.max(a, b), q = dark > 6 || light > 6 ? (still && Math.abs(still[Math.round(y) * W + Math.round(x)] - m) < 9 ? 0.4 : 1) : 0;
+        if (dark > 6) pos += Math.min(1, dark / 26) * q; else if (light > 6) neg += Math.min(1, light / 26) * q;
+      }
+      best = Math.max(best, Math.max(pos, neg) / n);
+    }
+  }
+  return best;
+}
+
 // Genaue Lage des Putterschafts, von vorne gefilmt: die beste dünne Linie von den Händen nach unten.
 // Zurück kommt der Punkt der Linie ein Stück unter den Händen: [x, y, Steigung dx/dy, Deutlichkeit 0 bis 1].
 export function shaftLine(ctx, hand, torso) {

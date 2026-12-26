@@ -138,6 +138,9 @@ function calmMove({ stir, dt, near }, calm) {
     const cap = 1.5 * middle(e.slice(top, finish + 1)), at = (k) => Math.min(cap, e[k]); // einzelne Spitzen nicht überbewerten
     let half = 0, impact = top; for (let k = top; k <= finish; k++) half += at(k) * 0.26;
     for (let q = 0; impact < finish && q < half; impact++) q += at(impact);
+    // Am Umkehrpunkt steht der Putter kurz still: Es gilt die Mitte dieser Ruhe, nicht ihr erstes Bild
+    let still = top; while (still < f && e[still + 1] <= e[top] + 0.02 * e[f]) still++;
+    top = Math.round((top + still) / 2);
     const ratio = (top - start) / (impact - top);
     if (start < 2 || top - start < 0.25 / dt || ratio < 0.8 || ratio > 6 || finish - impact < 0.1 / dt) continue;
     hits.push({ start, top, impact, finish, peak: e[f], ratio });
